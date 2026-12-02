@@ -559,13 +559,7 @@ export default function ActivityDetailModal({
         {
           name: displayTitle || activity.title || tr('ErgVibe Trening', 'ErgVibe Workout'),
           startedAt: startIso,
-          trainer: true,
-          metrics: {
-            avgPower: supabaseMetrics.avg_power || streamMetrics.avgPower || 0,
-            np: supabaseMetrics.np || streamMetrics.np || 0,
-            tss: supabaseMetrics.tss || 0,
-            avgHr: supabaseMetrics.avg_hr || streamMetrics.avgHr || 0
-          }
+          trainer: true
         },
         onUpdateStravaConnection
       );

@@ -267,11 +267,13 @@ function drawCanvasHudFrame(ctx, props) {
   ctx.fillRect(barX, barY, barW, barH);
 
   let accumX = barX;
+  const intensityScale = (props.ergIntensity || 100) / 100;
   recipe.forEach((step) => {
     const sw = (step.duration / totalDur) * barW;
-    const pct = Math.min(Math.max((step.power || 50) / 140, 0.2), 1);
+    const scaledPower = (step.power || 50) * intensityScale;
+    const pct = Math.min(Math.max(scaledPower / 135, 0.18), 1);
     const sh = Math.round(barH * pct);
-    ctx.fillStyle = getZoneHex(step.power || 50);
+    ctx.fillStyle = getZoneHex(scaledPower);
     ctx.globalAlpha = 0.72;
     ctx.fillRect(accumX, barY + barH - sh, Math.max(1, sw - 1), sh);
     ctx.globalAlpha = 1;
@@ -322,6 +324,10 @@ export function useTrainerMiniHud(hudProps) {
 
   const isCompactStripRef = useRef(isCompactStrip);
   isCompactStripRef.current = isCompactStrip;
+
+  const isAutoShortRef = useRef(isAutoShort);
+  isAutoShortRef.current = isAutoShort;
+  const resizeCheckTimerRef = useRef(null);
 
   const cleanupVideoPip = useCallback(() => {
     try {
@@ -375,6 +381,11 @@ export function useTrainerMiniHud(hudProps) {
     observersRef.current = [];
     clonedHeadNodesRef.current = new WeakMap();
 
+    if (resizeCheckTimerRef.current) {
+      clearTimeout(resizeCheckTimerRef.current);
+      resizeCheckTimerRef.current = null;
+    }
+
     const win = pipWindowRef.current;
     pipWindowRef.current = null;
     if (win && !win.closed) {
@@ -395,24 +406,42 @@ export function useTrainerMiniHud(hudProps) {
   }, [cleanupDocPip, cleanupVideoPip]);
 
   const toggleCompactStrip = useCallback(() => {
-    setIsCompactStrip((prev) => {
-      const next = !prev;
+    const currentlyCompact = isCompactStripRef.current || isAutoShortRef.current;
+    const next = !currentlyCompact;
+
+    isCompactStripRef.current = next;
+    setIsCompactStrip(next);
+
+    try {
+      localStorage.setItem(PIP_COMPACT_STORAGE_KEY, String(next));
+    } catch {
+      // ignore
+    }
+
+    const win = pipWindowRef.current;
+    if (win && !win.closed) {
+      const size = next ? COMPACT_PIP_SIZE : STANDARD_PIP_SIZE;
       try {
-        localStorage.setItem(PIP_COMPACT_STORAGE_KEY, String(next));
+        // Call resizeTo synchronously inside user gesture handler
+        win.resizeTo(size.width, size.height);
       } catch {
-        // ignore
+        // resizeTo may be restricted in some environments
       }
-      const win = pipWindowRef.current;
-      if (win && !win.closed) {
-        const size = next ? COMPACT_PIP_SIZE : STANDARD_PIP_SIZE;
-        try {
-          win.resizeTo(size.width, size.height);
-        } catch {
-          // resizeTo may be restricted in some environments
-        }
+
+      if (!next) {
+        setIsAutoShort(false);
+        if (resizeCheckTimerRef.current) clearTimeout(resizeCheckTimerRef.current);
+        resizeCheckTimerRef.current = setTimeout(() => {
+          resizeCheckTimerRef.current = null;
+          const activeWin = pipWindowRef.current;
+          if (activeWin && !activeWin.closed && activeWin.innerHeight < 148) {
+            setIsAutoShort(true);
+          }
+        }, 180);
       }
-      return next;
-    });
+    } else if (!next) {
+      setIsAutoShort(false);
+    }
   }, []);
 
   const openVideoCanvasPip = useCallback(async () => {
@@ -466,8 +495,14 @@ export function useTrainerMiniHud(hudProps) {
 
       if ('mediaSession' in navigator) {
         try {
-          navigator.mediaSession.setActionHandler('play', () => latestPropsRef.current.onTogglePlayPause?.());
-          navigator.mediaSession.setActionHandler('pause', () => latestPropsRef.current.onTogglePlayPause?.());
+          navigator.mediaSession.setActionHandler('play', () => {
+            videoElRef.current?.play().catch(() => {});
+            latestPropsRef.current.onTogglePlayPause?.();
+          });
+          navigator.mediaSession.setActionHandler('pause', () => {
+            videoElRef.current?.play().catch(() => {});
+            latestPropsRef.current.onTogglePlayPause?.();
+          });
           navigator.mediaSession.setActionHandler('nexttrack', () => latestPropsRef.current.onSkip?.());
         } catch {
           // ignore unsupported mediaSession actions
@@ -633,7 +668,13 @@ export function useTrainerMiniHud(hudProps) {
     hudProps.controlMode,
     hudProps.ergIntensity,
     hudProps.virtualGear,
+    hudProps.resPhysicsMode,
+    hudProps.resistanceLevel,
+    hudProps.simulatedGrade,
+    hudProps.isStepRange,
     hudProps.currentStepIndex,
+    hudProps.currentStep?.power,
+    hudProps.workoutRecipe,
     hudProps.activeTargetPower,
     hudProps.minTargetWatts,
     hudProps.maxTargetWatts,

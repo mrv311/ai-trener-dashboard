@@ -64,6 +64,20 @@ export function isStravaOAuthCallback(urlParams) {
   return false;
 }
 
+function generateOAuthState() {
+  try {
+    if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+      const bytes = new Uint8Array(16);
+      window.crypto.getRandomValues(bytes);
+      const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+      return `strava_${hex}`;
+    }
+  } catch {
+    // fallback below
+  }
+  return 'strava_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+}
+
 export async function startStravaOAuth() {
   const cfg = await getStravaServerConfig(true);
   if (!cfg.configured || !cfg.clientId) {
@@ -75,7 +89,7 @@ export async function startStravaOAuth() {
     );
   }
 
-  const state = 'strava_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const state = generateOAuthState();
   try {
     window.sessionStorage.setItem(STRAVA_STATE_STORAGE_KEY, state);
   } catch {
@@ -95,14 +109,16 @@ export async function startStravaOAuth() {
 
 export async function handleStravaOAuthCallback(code, state, grantedScope = '') {
   let savedState = null;
+  let storageAvailable = false;
   try {
     savedState = window.sessionStorage.getItem(STRAVA_STATE_STORAGE_KEY);
     window.sessionStorage.removeItem(STRAVA_STATE_STORAGE_KEY);
+    storageAvailable = true;
   } catch {
     // sessionStorage unavailable
   }
 
-  if (savedState && state && savedState !== state) {
+  if (storageAvailable ? (!savedState || !state || savedState !== state) : !state) {
     throw new Error(
       tr(
         'Sigurnosna provjera nije uspjela (neispravan Strava OAuth state). Pokušajte ponovno.',
@@ -171,16 +187,6 @@ export async function disconnectStrava(connection) {
   } catch (err) {
     console.warn('[Strava] Deauthorize upozorenje:', err);
   }
-}
-
-export function buildStravaDescription(metrics = {}) {
-  const parts = [];
-  if (metrics.avgPower > 0) parts.push(`Avg ${Math.round(metrics.avgPower)}W`);
-  if (metrics.np > 0) parts.push(`NP ${Math.round(metrics.np)}W`);
-  if (metrics.tss > 0) parts.push(`TSS ${Math.round(metrics.tss)}`);
-  if (metrics.avgHr > 0) parts.push(`Avg HR ${Math.round(metrics.avgHr)} bpm`);
-  const summary = parts.length > 0 ? ` · ${parts.join(' · ')}` : '';
-  return `${tr('Odrađeno u ErgVibe trenažeru', 'Recorded with ErgVibe Smart Trainer')}${summary}`;
 }
 
 export async function uploadFitToStrava(connection, fitUint8Array, options = {}, onTokenRefresh = null) {

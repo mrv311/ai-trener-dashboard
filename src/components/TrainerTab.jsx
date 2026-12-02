@@ -2131,13 +2131,7 @@ export default function TrainerTab({
           {
             name: workoutTitle,
             startedAt: startedAt.toISOString(),
-            trainer: true,
-            metrics: {
-              avgPower,
-              np: finalMetrics.np,
-              tss: finalMetrics.tss,
-              avgHr
-            }
+            trainer: true
           },
           onUpdateStravaConnection
         )
@@ -2190,13 +2184,7 @@ export default function TrainerTab({
         {
           name: workoutTitle,
           startedAt: built.startTime?.toISOString() || sessionStartTime || new Date().toISOString(),
-          trainer: true,
-          metrics: summaryStats ? {
-            avgPower: summaryStats.avgPower,
-            np: summaryStats.np,
-            tss: summaryStats.tss,
-            avgHr: summaryStats.avgHr
-          } : {}
+          trainer: true
         },
         onUpdateStravaConnection
       );
@@ -2206,7 +2194,7 @@ export default function TrainerTab({
       setStravaUploadStatus('error');
       setStravaUploadError(err.message || coreTr('Greška pri slanju na Stravu', 'Failed to upload to Strava'));
     }
-  }, [stravaConnection, onUpdateStravaConnection, workoutHistory, profile?.weight, workoutFromCalendar, sessionStartTime, summaryStats]);
+  }, [stravaConnection, onUpdateStravaConnection, workoutHistory, profile?.weight, workoutFromCalendar, sessionStartTime]);
 
   const handleSkip = () => {
     let accumulatedToNext = 0;
