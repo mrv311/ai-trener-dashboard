@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { Bluetooth, BluetoothConnected, Heart, Zap, Play, Pause, Square, FastForward, Plus, Minus, Settings2, Award, UploadCloud, CheckCircle2, Activity, X, Gamepad2, ArrowUpDown, RotateCcw, Battery, Maximize2, Minimize2, Loader2, AlertCircle, FileText, Copy, Trash2, Search, ShieldCheck } from 'lucide-react';
+import { Bluetooth, BluetoothConnected, Heart, Zap, Play, Pause, Square, FastForward, Plus, Minus, Settings2, Award, UploadCloud, CheckCircle2, Activity, X, Gamepad2, ArrowUpDown, RotateCcw, Battery, Maximize2, Minimize2, PictureInPicture2, Loader2, AlertCircle, FileText, Copy, Trash2, Search, ShieldCheck } from 'lucide-react';
 import TrainerModals from './trainer/TrainerModals';
 import TrainerGraph from './trainer/TrainerGraph';
+import { useTrainerMiniHud, TrainerMiniHudPortal } from './trainer/TrainerMiniHud';
 import { getZoneColorForTrainer, calculateCogganMetrics, calculateEF, calculateVI, calculateAerobicDecoupling } from '../utils/performanceMetrics';
 import { exportToTCX, exportToFIT, buildFitUint8Array } from '../utils/exportUtils';
 import { calculateDistanceStream } from '../utils/virtualDistance';
@@ -428,6 +429,7 @@ export default function TrainerTab({
   const pmLiveBufferRef = useRef([]);
   const halfPowerCounterRef = useRef(0);
   const loadedWorkoutKeyRef = useRef(null);
+  const closeMiniHudRef = useRef(() => {});
 
   useEffect(() => {
     isPmConnectedRef.current = isPmConnected;
@@ -746,6 +748,7 @@ export default function TrainerTab({
     setFullscreenBleModal(null);
     setBleErrorBanner(null);
     exitingFsForBleRef.current = false;
+    closeMiniHudRef.current();
     if (isBrowserFullscreenActive() && document.exitFullscreen) {
       document.exitFullscreen().catch(() => {});
     }
@@ -910,6 +913,15 @@ export default function TrainerTab({
 
   const minTargetWatts = Math.round(((currentStep.powerMin || currentStep.power || 50) / 100) * ftpValue * (ergIntensity / 100));
   const maxTargetWatts = Math.round(((currentStep.powerMax || currentStep.power || 50) / 100) * ftpValue * (ergIntensity / 100));
+
+  const nextStepWattsLabel = useMemo(() => {
+    const nextStep = currentStepIndex < workoutRecipe.length - 1 ? workoutRecipe[currentStepIndex + 1] : null;
+    if (!nextStep) return null;
+    if (nextStep.isRange && nextStep.powerMin !== nextStep.powerMax) {
+      return `${Math.round((nextStep.powerMin / 100) * ftpValue * (ergIntensity / 100))}–${Math.round((nextStep.powerMax / 100) * ftpValue * (ergIntensity / 100))} W`;
+    }
+    return `${Math.round((nextStep.power / 100) * ftpValue * (ergIntensity / 100))} W`;
+  }, [currentStepIndex, workoutRecipe, ftpValue, ergIntensity]);
 
   // Konzistentan 3-sekundni zaglađeni prikaz isključivo s aktivnog izvora snage (nikada ne miješa Trenažer i PM)
   const displayPower = useMemo(() => {
@@ -2628,6 +2640,59 @@ export default function TrainerTab({
   const [isCockpitMode, setIsCockpitMode] = useState(false);
   const isFullscreen = isBrowserFs || isCockpitMode;
 
+  const miniHudProps = {
+    isPlaying,
+    isFinished,
+    summaryStats,
+    displayPower,
+    displayHR,
+    displayCadence,
+    isHrConnected,
+    isPmConnected,
+    isPowerConnected,
+    controlMode,
+    ergIntensity,
+    virtualGear,
+    resistanceLevel,
+    simulatedGrade,
+    resPhysicsMode,
+    currentStep,
+    currentStepIndex,
+    workoutRecipe,
+    stepName: displayStepName(currentStep?.name),
+    stepRemaining,
+    elapsedTime,
+    totalDuration,
+    progressPercent,
+    isStepRange,
+    minTargetWatts,
+    maxTargetWatts,
+    activeTargetPower,
+    nextStepWattsLabel,
+    shiftToast,
+    showHudToast,
+    onTogglePlayPause: togglePlayPause,
+    onSkip: handleSkip,
+    onExtend: handleExtend,
+    onToggleMode: toggleMode,
+    onIncreaseErg: () => {
+      playShiftSound('up');
+      increaseErg();
+    },
+    onDecreaseErg: () => {
+      playShiftSound('down');
+      decreaseErg();
+    },
+    onIncreaseRes: increaseRes,
+    onDecreaseRes: decreaseRes
+  };
+
+  const miniHud = useTrainerMiniHud(miniHudProps);
+
+  useEffect(() => {
+    closeMiniHudRef.current = miniHud.closeMiniHud;
+  }, [miniHud.closeMiniHud]);
+
   useEffect(() => {
     if (onFullscreenChange) onFullscreenChange(isFullscreen);
   }, [isFullscreen, onFullscreenChange]);
@@ -2730,6 +2795,12 @@ export default function TrainerTab({
         return;
       }
 
+      if (e.code === 'KeyP' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        miniHud.toggleMiniHud();
+        return;
+      }
+
       if (showStopPrompt || isFinished) return;
 
       if (e.code === 'Space') {
@@ -2761,7 +2832,7 @@ export default function TrainerTab({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [fullscreenBleModal, showBleLogModal, showStopPrompt, isFinished, controlMode, handleSkip, togglePlayPause, shiftVirtualGear, toggleFullscreen]);
+  }, [fullscreenBleModal, showBleLogModal, showStopPrompt, isFinished, controlMode, handleSkip, togglePlayPause, shiftVirtualGear, toggleFullscreen, miniHud.toggleMiniHud]);
 
   const hasRecentBleError = useMemo(() => {
     const cutoff = Date.now() - 30 * 60 * 1000;
@@ -3130,6 +3201,8 @@ export default function TrainerTab({
         sessionStartTime={sessionStartTime}
       />
 
+      <TrainerMiniHudPortal pipState={miniHud} {...miniHudProps} />
+
       {/* GORNJA TRAKA: Hardware Sensor Dock */}
       <div className="carbon-panel rounded-xl p-1.5 md:p-2 short:p-1 flex gap-1.5 md:gap-2 short:gap-1.5 flex-wrap md:flex-nowrap overflow-x-auto hide-scrollbar items-center shrink-0">
         <button
@@ -3316,6 +3389,24 @@ export default function TrainerTab({
             <FileText className="w-3.5 h-3.5" />
             <span className="hidden lg:inline">BLE Log</span>
             {hasRecentBleError && <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={miniHud.toggleMiniHud}
+            title={
+              miniHud.isPipOpen
+                ? tr('Zatvori lebdeći Mini-HUD (tipka P)', 'Close floating Mini-HUD (key P)')
+                : tr('Otvori lebdeći Mini-HUD preko videa / drugih prozora (tipka P)', 'Open floating Mini-HUD over video / other apps (key P)')
+            }
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 md:py-2 short:py-1 rounded-lg border font-mono text-[11px] font-bold uppercase tracking-wider transition-all ${
+              miniHud.isPipOpen
+                ? 'bg-volt-400/15 text-volt-400 border-volt-400/40 shadow-[0_0_12px_rgba(var(--accent-400),0.2)]'
+                : 'bg-zinc-950 hover:bg-zinc-900 text-zinc-300 hover:text-volt-400 border-zinc-800'
+            }`}
+          >
+            <PictureInPicture2 className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">{miniHud.isPipOpen ? 'HUD ON' : 'Mini-HUD'}</span>
           </button>
 
           <button
