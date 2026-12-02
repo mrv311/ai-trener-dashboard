@@ -209,7 +209,7 @@ export async function uploadFitToStrava(connection, fitUint8Array, options = {},
       fitBase64,
       fileName: `ergvibe_${safeSlug}_${startKey}.fit`,
       name: title,
-      description: options.description || buildStravaDescription(options.metrics),
+      description: options.description || '',
       externalId: options.externalId || `ergvibe_${startKey}_${safeSlug}`,
       trainer: options.trainer !== false,
       lang: getCurrentLanguage()
