@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
+import { processStravaRequest } from './api/strava.js'
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
@@ -27,6 +28,49 @@ export default defineConfig(({ mode }) => {
       {
         name: 'local-gemini-proxy',
         configureServer(server) {
+          server.middlewares.use('/api/strava', async (req, res, next) => {
+            if (req.method === 'OPTIONS') {
+              res.statusCode = 200;
+              return res.end();
+            }
+            if (req.method === 'GET') {
+              try {
+                const result = await processStravaRequest({ method: 'GET', req, envSource: env });
+                res.statusCode = result.status;
+                res.setHeader('Content-Type', 'application/json');
+                return res.end(JSON.stringify(result.payload));
+              } catch (e) {
+                res.statusCode = 500;
+                res.setHeader('Content-Type', 'application/json');
+                return res.end(JSON.stringify({ error: e.message }));
+              }
+            }
+            if (req.method === 'POST') {
+              let bodyStr = '';
+              req.on('data', chunk => { bodyStr += chunk; });
+              req.on('end', async () => {
+                try {
+                  const payload = JSON.parse(bodyStr || '{}');
+                  const result = await processStravaRequest({
+                    method: 'POST',
+                    body: payload,
+                    req: { headers: req.headers, body: payload },
+                    envSource: env
+                  });
+                  res.statusCode = result.status;
+                  res.setHeader('Content-Type', 'application/json');
+                  return res.end(JSON.stringify(result.payload));
+                } catch (e) {
+                  res.statusCode = e.status || 500;
+                  res.setHeader('Content-Type', 'application/json');
+                  return res.end(JSON.stringify({ error: e.message, details: e.details }));
+                }
+              });
+              return;
+            }
+            next();
+          });
+
           server.middlewares.use('/api/intervals-token', async (req, res, next) => {
             if (req.method === 'POST') {
               let bodyStr = '';

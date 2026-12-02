@@ -1,19 +1,76 @@
 import React, { useState, useEffect } from 'react';
-import { CheckCircle, XCircle, Clock, Link as LinkIcon, Unlink, HardDriveDownload, ShieldCheck, Check, Eye, EyeOff, Sparkles, ChevronDown, ChevronUp } from 'lucide-react';
+import { CheckCircle, XCircle, Clock, Link as LinkIcon, Unlink, HardDriveDownload, ShieldCheck, Check, Eye, EyeOff, Sparkles, ChevronDown, ChevronUp, AlertCircle } from 'lucide-react';
 import { getGeminiConfigStatus, setCustomGeminiApiKey } from '../services/geminiService';
 import { startIntervalsOAuth } from '../services/intervalsOAuth';
+import { getStravaServerConfig, startStravaOAuth } from '../services/stravaService';
 import { useI18n } from '../i18n/I18nContext';
 
-export default function ConnectionsTab({ connectionStatus, connectionError, intervalsId, setId, intervalsKey, setKey, onSave, onDisconnect, userId, athleteInfo }) {
+function StravaMark({ className = 'w-5 h-5' }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+      <path d="M15.387 17.944l-2.089-4.116h-3.065L15.387 24l5.15-10.172h-3.066m-7.008-5.599l2.836 5.598h4.172L10.463 0l-7 13.828h4.169" />
+    </svg>
+  );
+}
+
+export default function ConnectionsTab({
+  connectionStatus,
+  connectionError,
+  intervalsId,
+  setId,
+  intervalsKey,
+  setKey,
+  onSave,
+  onDisconnect,
+  stravaConnection,
+  onUpdateStravaConnection,
+  onDisconnectStrava,
+  athleteInfo
+}) {
   const { tr } = useI18n();
   const [draftId, setDraftId] = useState(() => String(intervalsId ?? ''));
   const [draftKey, setDraftKey] = useState(() => String(intervalsKey ?? ''));
   const [showKey, setShowKey] = useState(false);
   const [showManualForm, setShowManualForm] = useState(false);
   const [isRedirecting, setIsRedirecting] = useState(false);
+  const [isStravaRedirecting, setIsStravaRedirecting] = useState(false);
+  const [stravaServerConfig, setStravaServerConfig] = useState({ checked: false, configured: false });
+  const [stravaError, setStravaError] = useState(null);
   const [geminiStatus, setGeminiStatus] = useState(() => getGeminiConfigStatus());
   const [customGeminiDraft, setCustomGeminiDraft] = useState('');
   const [showGeminiKey, setShowGeminiKey] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getStravaServerConfig().then((cfg) => {
+      if (active) {
+        setStravaServerConfig({ checked: true, configured: Boolean(cfg?.configured) });
+      }
+    });
+    return () => { active = false; };
+  }, []);
+
+  const isStravaConnected = Boolean(stravaConnection?.accessToken || stravaConnection?.refreshToken);
+  const stravaAutoSync = stravaConnection?.autoSync !== false;
+
+  const handleConnectStrava = async () => {
+    setStravaError(null);
+    setIsStravaRedirecting(true);
+    try {
+      await startStravaOAuth();
+    } catch (err) {
+      setIsStravaRedirecting(false);
+      setStravaError(err.message || tr('Greška pri pokretanju Strava autorizacije.', 'Failed to start Strava authorization.'));
+    }
+  };
+
+  const handleToggleStravaAutoSync = () => {
+    if (!stravaConnection || !onUpdateStravaConnection) return;
+    onUpdateStravaConnection({
+      ...stravaConnection,
+      autoSync: !stravaAutoSync
+    });
+  };
 
   useEffect(() => {
     setDraftId(String(intervalsId ?? ''));
@@ -59,8 +116,8 @@ export default function ConnectionsTab({ connectionStatus, connectionError, inte
         </h2>
         <p className="text-zinc-400 text-sm mt-2 leading-relaxed max-w-2xl">
           {tr(
-            'ErgVibe radi potpuno samostalno bez obaveznih vanjskih računa. Povezivanje s platformom Intervals.icu je opcionalno.',
-            'ErgVibe works completely standalone with no required third-party accounts. Connecting Intervals.icu is optional.'
+            'ErgVibe radi potpuno samostalno bez obaveznih vanjskih računa. Povezivanje sa Stravom (jednosmjerni upload) i platformom Intervals.icu je opcionalno.',
+            'ErgVibe works completely standalone with no required third-party accounts. Connecting Strava (one-way upload) or Intervals.icu is optional.'
           )}
         </p>
       </div>
@@ -308,7 +365,134 @@ export default function ConnectionsTab({ connectionStatus, connectionError, inte
           )}
         </div>
 
-        {/* 3. Google Gemini AI Trener integracija */}
+        {/* 3. Strava jednosmjerni upload (ErgVibe -> Strava) */}
+        <div className="lg:col-span-2 bg-zinc-950 border border-[#FC4C02]/30 rounded-xl p-6 flex flex-col gap-4 relative overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-lg bg-[#FC4C02]/15 border border-[#FC4C02]/35 text-[#FC4C02]">
+                <StravaMark className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-display font-bold uppercase tracking-wide text-zinc-100 text-base flex items-center gap-2">
+                  Strava
+                  <span className="font-mono text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-[#FC4C02]/10 text-[#FC4C02] border border-[#FC4C02]/25">
+                    ErgVibe → Strava
+                  </span>
+                </h3>
+                <span className="text-[11px] text-zinc-500">
+                  {tr(
+                    'Jednosmjerno slanje završenih .FIT treninga na Strava feed',
+                    'One-way upload of completed .FIT rides to your Strava feed'
+                  )}
+                </span>
+              </div>
+            </div>
+
+            {isStravaConnected ? (
+              <span className="px-2.5 py-1 rounded font-mono text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-400 border border-emerald-500/25 flex items-center gap-1 shrink-0">
+                <CheckCircle className="w-3 h-3" /> {tr('POVEZANO · SAMO UPLOAD', 'CONNECTED · UPLOAD ONLY')}
+              </span>
+            ) : (
+              <span className="px-2.5 py-1 rounded font-mono text-[10px] font-bold uppercase tracking-wider bg-zinc-900 text-zinc-400 border border-zinc-800 shrink-0">
+                {tr('NIJE SPOJENO', 'NOT CONNECTED')}
+              </span>
+            )}
+          </div>
+
+          {isStravaConnected ? (
+            <div className="flex flex-col gap-3">
+              <div className="bg-zinc-900/90 border border-zinc-800 rounded-lg p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex flex-col gap-1">
+                  <span className="text-xs text-zinc-300">
+                    {tr('Povezani Strava račun:', 'Connected Strava account:')}{' '}
+                    <strong className="text-zinc-100">{stravaConnection.athleteName || tr('Strava Sportaš', 'Strava Athlete')}</strong>
+                  </span>
+                  <span className="text-[11px] font-mono text-zinc-500">
+                    {tr('Dozvola:', 'Scope:')} <span className="text-zinc-300">activity:write</span> ·{' '}
+                    {tr('Bez čitanja Strava podataka', 'No Strava data read')}
+                  </span>
+                </div>
+
+                <label className="flex items-center gap-2.5 cursor-pointer select-none bg-zinc-950 border border-zinc-800 px-3 py-2 rounded-lg">
+                  <input
+                    type="checkbox"
+                    checked={stravaAutoSync}
+                    onChange={handleToggleStravaAutoSync}
+                    className="w-4 h-4 accent-[#FC4C02] rounded cursor-pointer"
+                  />
+                  <span className="text-xs font-semibold text-zinc-200">
+                    {tr('Automatski šalji na kraju treninga', 'Auto-upload when ride finishes')}
+                  </span>
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <p className="text-[11px] text-zinc-500">
+                  {stravaAutoSync
+                    ? tr(
+                        'Svaki završeni trening u Trenažeru šalje se automatski kao .FIT datoteka. Ranije treninge možeš poslati i ručno iz Kalendara.',
+                        'Every completed Trainer ride uploads automatically as a .FIT file. Past rides can also be sent manually from the Calendar.'
+                      )
+                    : tr(
+                        'Automatsko slanje je isključeno — treninge možeš poslati jednim klikom na kraju vožnje ili iz detalja aktivnosti u Kalendaru.',
+                        'Auto-upload is off — send rides in one click at the end of a workout or from Activity Details in the Calendar.'
+                      )}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onDisconnectStrava && onDisconnectStrava()}
+                  className="px-4 py-2.5 rounded-lg font-bold text-xs uppercase tracking-wider bg-zinc-900 hover:bg-rose-500/15 text-zinc-300 hover:text-rose-400 border border-zinc-800 hover:border-rose-500/30 transition-all flex items-center justify-center gap-2 shrink-0"
+                >
+                  <Unlink className="w-4 h-4" /> {tr('Odspoji Stravu', 'Disconnect Strava')}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex flex-col gap-1.5 max-w-xl">
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  {tr(
+                    'Poveži svoj Strava račun za direktno slanje odrađenih ErgVibe treninga (snaga, puls, kadenca i virtualna brzina/udaljenost u .FIT formatu). Integracija je isključivo jednosmjerna — ErgVibe ne čita tvoje Strava aktivnosti niti ih šalje u AI trenera.',
+                    'Connect your Strava account to upload completed ErgVibe rides (power, HR, cadence, and virtual speed/distance in .FIT format). Sync is strictly one-way — ErgVibe never reads your Strava activities or sends them to the AI coach.'
+                  )}
+                </p>
+                {stravaServerConfig.checked && !stravaServerConfig.configured && (
+                  <p className="text-[11px] text-amber-400/90 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2 flex items-start gap-2 mt-1">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>
+                      {tr(
+                        'Za aktivaciju dodaj STRAVA_CLIENT_ID i STRAVA_CLIENT_SECRET u lokalni .env ili Vercel Environment Variables.',
+                        'To enable, add STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET to your local .env or Vercel Environment Variables.'
+                      )}
+                    </span>
+                  </p>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleConnectStrava}
+                disabled={isStravaRedirecting || (stravaServerConfig.checked && !stravaServerConfig.configured)}
+                className="bg-[#FC4C02] hover:bg-[#e34402] disabled:opacity-45 disabled:cursor-not-allowed text-white py-3 px-5 rounded-xl font-display font-bold transition-all text-xs uppercase tracking-wider flex items-center justify-center gap-2.5 shrink-0 shadow-lg shadow-[#FC4C02]/20 cursor-pointer"
+              >
+                {isStravaRedirecting ? (
+                  <Clock className="w-4 h-4 animate-spin" />
+                ) : (
+                  <StravaMark className="w-4 h-4" />
+                )}
+                <span>{isStravaRedirecting ? tr('Preusmjeravanje...', 'Redirecting...') : 'Connect with Strava'}</span>
+              </button>
+            </div>
+          )}
+
+          {stravaError && (
+            <p className="text-[11px] text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-lg p-2.5 font-medium">
+              {stravaError}
+            </p>
+          )}
+        </div>
+
+        {/* 4. Google Gemini AI Trener integracija */}
         <div className="lg:col-span-2 bg-zinc-950 border border-volt-400/25 rounded-xl p-6 flex flex-col gap-4 relative overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-3">

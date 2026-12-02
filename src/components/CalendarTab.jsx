@@ -1150,7 +1150,7 @@ const CalendarWeekRow = React.memo(function CalendarWeekRow({
 // ============================================================
 // CalendarTab
 // ============================================================
-export default function CalendarTab({ currentDate, setCurrentDate, workouts, wellnessData, handleUnpair, handlePair, handleDeleteLocalActivity, handleDeleteCompletedActivity, handleRescheduleWorkout, handleUpdateWorkout, handleCreateWorkout, onSelectWorkout, profile, intervalsId, intervalsKey, userId, intervalsConnected = false, planRegistry = [], onDeletePlanBlock, onDeletePlanBlocks, onOpenAIPlanner, onAnalyzePlanInCoach }) {
+export default function CalendarTab({ currentDate, setCurrentDate, workouts, wellnessData, handleUnpair, handlePair, handleDeleteLocalActivity, handleDeleteCompletedActivity, handleRescheduleWorkout, handleUpdateWorkout, handleCreateWorkout, onSelectWorkout, profile, intervalsId, intervalsKey, userId, intervalsConnected = false, stravaConnection = null, onUpdateStravaConnection = null, planRegistry = [], onDeletePlanBlock, onDeletePlanBlocks, onOpenAIPlanner, onAnalyzePlanInCoach }) {
   const { isEn, tr } = useI18n();
   const cy = currentDate.getFullYear();
   const cm = currentDate.getMonth();
@@ -1883,6 +1883,8 @@ export default function CalendarTab({ currentDate, setCurrentDate, workouts, wel
         onClose={() => setViewingActivity(null)}
         intervalsId={intervalsId}
         intervalsKey={intervalsKey}
+        stravaConnection={stravaConnection}
+        onUpdateStravaConnection={onUpdateStravaConnection}
         userId={userId}
         userProfile={profile}
         workouts={workouts}

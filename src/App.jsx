@@ -30,6 +30,7 @@ import { useLocalStorage } from './hooks/useLocalStorage';
 import { useProfileSync } from './hooks/useProfileSync';
 import { useIntervalsData } from './hooks/useIntervalsData';
 import { handleIntervalsOAuthCallback } from './services/intervalsOAuth';
+import { isStravaOAuthCallback, handleStravaOAuthCallback, disconnectStrava } from './services/stravaService';
 import { extractIntervalsAthleteMetrics } from './services/intervalsApi';
 import { parseIsoLocal } from './utils/plannerUtils';
 import { VALID_UI_THEME_IDS } from './utils/themeConfig';
@@ -95,6 +96,7 @@ export default function App() {
 
   const [intervalsId, setIntervalsId] = useLocalStorage(currentUserId ? `intervalsId_${currentUserId}` : 'intervalsId', '');
   const [intervalsKey, setIntervalsKey] = useLocalStorage(currentUserId ? `intervalsKey_${currentUserId}` : 'intervalsKey', '');
+  const [stravaConnection, setStravaConnection] = useLocalStorage(currentUserId ? `stravaConnection_${currentUserId}` : 'stravaConnection', null);
 
   const [athleteProfile, setAthleteProfile] = useProfileSync(DEFAULT_GUEST_PROFILE, currentUserId);
 
@@ -103,6 +105,12 @@ export default function App() {
   const [selectedWorkout, setSelectedWorkout] = useState(null);
   const [authNotice, setAuthNotice] = useState(null);
   const mainContentRef = useRef(null);
+  const [oauthProvider, setOauthProvider] = useState(() => {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    if (!params.get('code')) return null;
+    return isStravaOAuthCallback(params) ? 'strava' : 'intervals';
+  });
   const [isOAuthProcessing, setIsOAuthProcessing] = useState(() => {
     if (typeof window === 'undefined') return false;
     return Boolean(new URLSearchParams(window.location.search).get('code'));
@@ -148,12 +156,80 @@ export default function App() {
     }
   }, []);
 
-  // Obrada povratka iz Intervals.icu OAuth autorizacije
+  // Obrada povratka iz Strava i Intervals.icu OAuth autorizacije
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const urlParams = new URLSearchParams(window.location.search);
     const code = urlParams.get('code');
     const state = urlParams.get('state');
+    const oauthError = urlParams.get('error');
+    const grantedScope = urlParams.get('scope') || '';
+    const isStravaCallback = isStravaOAuthCallback(urlParams);
+
+    if (oauthError && isStravaCallback) {
+      const cleanUrl = window.location.origin + window.location.pathname;
+      window.history.replaceState(null, '', cleanUrl);
+      setActiveTab('connections');
+      setAuthNotice({
+        type: 'error',
+        text:
+          oauthError === 'access_denied'
+            ? tr('Povezivanje sa Stravom je otkazano.', 'Strava connection was cancelled.')
+            : tr(`Strava autorizacija nije uspjela: ${oauthError}`, `Strava authorization failed: ${oauthError}`)
+      });
+      setIsOAuthProcessing(false);
+      setOauthProvider(null);
+      return;
+    }
+
+    if (code && isStravaCallback) {
+      const cleanUrl = window.location.origin + window.location.pathname;
+      window.history.replaceState(null, '', cleanUrl);
+
+      setAuthNotice({
+        type: 'info',
+        text: tr('Povezivanje sa Stravom u tijeku...', 'Connecting with Strava...')
+      });
+
+      handleStravaOAuthCallback(code, state, grantedScope)
+        .then(async (stravaConn) => {
+          // Strava OAuth tokene čuvamo isključivo lokalno u pregledniku (nikada u Supabase user_metadata)
+          setStravaConnection(stravaConn);
+          setActiveTab('connections');
+
+          const { data: sessionData } = await supabase.auth.getSession();
+          const activeSession = sessionData?.session;
+
+          try {
+            const storageKey = activeSession?.user?.id
+              ? `stravaConnection_${activeSession.user.id}`
+              : (window.localStorage.getItem('ergvibe_is_guest') === 'true' ? 'stravaConnection_guest' : 'stravaConnection');
+            window.localStorage.setItem(storageKey, JSON.stringify(stravaConn));
+          } catch {}
+
+          setAuthNotice({
+            type: 'success',
+            text: tr(
+              `Strava uspješno povezana (${stravaConn.athleteName})! Odrađeni treninzi će se jednosmjerno slati na Stravu.`,
+              `Strava connected (${stravaConn.athleteName})! Completed rides will sync one-way to Strava.`
+            )
+          });
+          setTimeout(() => setAuthNotice(null), 6000);
+        })
+        .catch((err) => {
+          console.error('[Strava OAuth] Greška pri obradi autorizacije:', err);
+          setActiveTab('connections');
+          setAuthNotice({
+            type: 'error',
+            text: tr(`Greška pri povezivanju sa Stravom: ${err.message}`, `Strava connection error: ${err.message}`)
+          });
+        })
+        .finally(() => {
+          setIsOAuthProcessing(false);
+          setOauthProvider(null);
+        });
+      return;
+    }
 
     if (code) {
       // Očisti URL odmah da token ne stoji u traci preglednika
@@ -282,9 +358,10 @@ export default function App() {
         })
         .finally(() => {
           setIsOAuthProcessing(false);
+          setOauthProvider(null);
         });
     }
-  }, [setIntervalsId, setIntervalsKey]);
+  }, [setIntervalsId, setIntervalsKey, setStravaConnection]);
 
   // Modali za autentifikaciju i onboarding vodič
   const [showAuthModal, setShowAuthModal] = useState(false);
@@ -557,6 +634,7 @@ export default function App() {
 
     setIntervalsId('');
     setIntervalsKey('');
+    setStravaConnection(null);
     try {
       localStorage.removeItem('ai_trener_profile_guest');
       localStorage.removeItem('ai_trener_profile');
@@ -564,6 +642,8 @@ export default function App() {
       localStorage.removeItem('intervalsKey_guest');
       localStorage.removeItem('intervalsId');
       localStorage.removeItem('intervalsKey');
+      localStorage.removeItem('stravaConnection_guest');
+      localStorage.removeItem('stravaConnection');
       localStorage.removeItem('ergvibe_onboarding_done_guest');
       localStorage.removeItem('ergvibe_is_guest');
     } catch (e) {}
@@ -617,6 +697,27 @@ export default function App() {
     setIntervalsKey(newKey);
   };
 
+  const handleUpdateStravaConnection = (nextConn) => {
+    // Strava OAuth tokene čuvamo isključivo lokalno u pregledniku (nikada u Supabase user_metadata)
+    setStravaConnection(nextConn);
+  };
+
+  const handleStravaDisconnect = async () => {
+    const prevConn = stravaConnection;
+    setStravaConnection(null);
+    try {
+      localStorage.removeItem('stravaConnection_guest');
+      localStorage.removeItem('stravaConnection');
+      if (currentUserId) {
+        localStorage.removeItem(`stravaConnection_${currentUserId}`);
+      }
+    } catch {}
+
+    if (prevConn?.accessToken) {
+      disconnectStrava(prevConn).catch(() => {});
+    }
+  };
+
   const handleOnboardingComplete = () => {
     setHasCompletedOnboarding(true);
     setShowOnboardingModal(false);
@@ -638,7 +739,9 @@ export default function App() {
         <BrandLogo size={52} spinning />
         <span className="font-mono text-xs uppercase tracking-widest text-zinc-500">
           {isOAuthProcessing
-            ? tr('Povezivanje i prijava putem Intervals.icu...', 'Connecting & signing in via Intervals.icu...')
+            ? (oauthProvider === 'strava'
+                ? tr('Povezivanje sa Stravom...', 'Connecting with Strava...')
+                : tr('Povezivanje i prijava putem Intervals.icu...', 'Connecting & signing in via Intervals.icu...'))
             : tr('Inicijalizacija sustava...', 'Initializing telemetry suite...')}
         </span>
       </div>
@@ -940,6 +1043,8 @@ export default function App() {
                 intervalsKey={intervalsKey}
                 userId={currentUserId}
                 intervalsConnected={intervalsConnected}
+                stravaConnection={stravaConnection}
+                onUpdateStravaConnection={handleUpdateStravaConnection}
                 planRegistry={planRegistry}
                 onDeletePlanBlock={handleDeletePlanBlock}
                 onDeletePlanBlocks={handleDeletePlanBlocks}
@@ -956,6 +1061,8 @@ export default function App() {
                 workoutFromCalendar={selectedWorkout}
                 intervalsId={intervalsId}
                 intervalsKey={intervalsKey}
+                stravaConnection={stravaConnection}
+                onUpdateStravaConnection={handleUpdateStravaConnection}
                 workouts={workouts}
                 wellnessData={wellnessData}
                 onAddWorkoutToCalendar={handleCreateWorkout}
@@ -1035,6 +1142,9 @@ export default function App() {
                 setKey={handleSetIntervalsKey}
                 onSave={fetchWorkouts}
                 onDisconnect={handleIntervalsDisconnect}
+                stravaConnection={stravaConnection}
+                onUpdateStravaConnection={handleUpdateStravaConnection}
+                onDisconnectStrava={handleStravaDisconnect}
                 userId={currentUserId}
                 athleteInfo={athleteInfo}
               />

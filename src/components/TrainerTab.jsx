@@ -8,6 +8,7 @@ import { calculateDistanceStream } from '../utils/virtualDistance';
 import { parseIntervalsCode, flattenStructuredSteps, resolveStepPowerPct } from '../utils/workoutParser';
 import { getWorkoutSportKind } from '../utils/sportTypes';
 import { uploadActivityToIntervals } from '../services/intervalsApi';
+import { uploadFitToStrava } from '../services/stravaService';
 import { supabase } from '../services/supabaseClient';
 import {
   saveActiveWorkoutCheckpoint,
@@ -237,6 +238,8 @@ export default function TrainerTab({
   onClose,
   intervalsId,
   intervalsKey,
+  stravaConnection = null,
+  onUpdateStravaConnection = null,
   workouts = [],
   wellnessData = {},
   onAddWorkoutToCalendar,
@@ -383,6 +386,9 @@ export default function TrainerTab({
   const [summaryStats, setSummaryStats] = useState(null);
   const [intervalsUploadStatus, setIntervalsUploadStatus] = useState(null); // null | 'uploading' | 'uploaded' | 'error'
   const [intervalsUploadError, setIntervalsUploadError] = useState(null);
+  const [stravaUploadStatus, setStravaUploadStatus] = useState(null); // null | 'uploading' | 'uploaded' | 'duplicate' | 'error'
+  const [stravaUploadError, setStravaUploadError] = useState(null);
+  const [stravaActivityUrl, setStravaActivityUrl] = useState(null);
   const [saveStatus, setSaveStatus] = useState(null); // null | 'saving' | 'saved' | 'saved_local' | 'error'
 
   // Crash Recovery & Autosave ("Crna kutija") stanja
@@ -617,6 +623,9 @@ export default function TrainerTab({
         setShowStopPrompt(false);
         setIntervalsUploadStatus(null);
         setIntervalsUploadError(null);
+        setStravaUploadStatus(null);
+        setStravaUploadError(null);
+        setStravaActivityUrl(null);
         setSaveStatus(null);
         setIsPlaying(false);
         setAwaitingManualResume(false);
@@ -723,6 +732,9 @@ export default function TrainerTab({
     setSummaryStats(null);
     setIntervalsUploadStatus(null);
     setIntervalsUploadError(null);
+    setStravaUploadStatus(null);
+    setStravaUploadError(null);
+    setStravaActivityUrl(null);
     setSaveStatus(null);
     setErgIntensity(100);
     setVirtualGear(VIRTUAL_GEAR_DEFAULT);
@@ -2063,29 +2075,72 @@ export default function TrainerTab({
       });
     }
 
-    // 3. Opcionalni automatski .FIT upload na Intervals.icu (samo ako je korisnik povezao Intervals.icu)
-    if (intervalsId && intervalsKey && effectiveHistory.length > 0) {
+    // 3. Opcionalni automatski .FIT upload na Intervals.icu i/ili Stravu
+    const shouldUploadIntervals = Boolean(intervalsId && intervalsKey && effectiveHistory.length > 0);
+    const isStravaConnected = Boolean(stravaConnection?.accessToken || stravaConnection?.refreshToken);
+    const shouldAutoUploadStrava = Boolean(isStravaConnected && stravaConnection?.autoSync !== false && effectiveHistory.length > 0);
+
+    let sharedBuiltFit = null;
+    if (shouldUploadIntervals || shouldAutoUploadStrava) {
+      try {
+        sharedBuiltFit = buildFitUint8Array(effectiveHistory, startedAt.toISOString(), mass);
+      } catch (fitErr) {
+        console.error('[TrainerTab] Greška pri generiranju .FIT datoteke:', fitErr);
+      }
+    }
+
+    if (shouldUploadIntervals) {
       setIntervalsUploadStatus('uploading');
       setIntervalsUploadError(null);
-      try {
-        const built = buildFitUint8Array(effectiveHistory, startedAt.toISOString(), mass);
-        if (built && built.uint8) {
-          uploadActivityToIntervals(intervalsId, intervalsKey, built.uint8, workoutTitle)
-            .then(() => {
-              setIntervalsUploadStatus('uploaded');
-            })
-            .catch((upErr) => {
-              console.error('[TrainerTab] Intervals.icu upload error:', upErr);
-              setIntervalsUploadStatus('error');
-              setIntervalsUploadError(upErr.message || coreTr('Greška pri slanju na Intervals.icu', 'Failed to upload to Intervals.icu'));
-            });
-        } else {
-          setIntervalsUploadStatus('error');
-          setIntervalsUploadError(coreTr('Nema podataka za .FIT datoteku.', 'No data available for .FIT file.'));
-        }
-      } catch (upErr) {
+      if (sharedBuiltFit && sharedBuiltFit.uint8) {
+        uploadActivityToIntervals(intervalsId, intervalsKey, sharedBuiltFit.uint8, workoutTitle)
+          .then(() => {
+            setIntervalsUploadStatus('uploaded');
+          })
+          .catch((upErr) => {
+            console.error('[TrainerTab] Intervals.icu upload error:', upErr);
+            setIntervalsUploadStatus('error');
+            setIntervalsUploadError(upErr.message || coreTr('Greška pri slanju na Intervals.icu', 'Failed to upload to Intervals.icu'));
+          });
+      } else {
         setIntervalsUploadStatus('error');
-        setIntervalsUploadError(upErr.message);
+        setIntervalsUploadError(coreTr('Nema podataka za .FIT datoteku.', 'No data available for .FIT file.'));
+      }
+    }
+
+    if (shouldAutoUploadStrava) {
+      setStravaUploadStatus('uploading');
+      setStravaUploadError(null);
+      setStravaActivityUrl(null);
+      if (sharedBuiltFit && sharedBuiltFit.uint8) {
+        uploadFitToStrava(
+          stravaConnection,
+          sharedBuiltFit.uint8,
+          {
+            name: workoutTitle,
+            startedAt: startedAt.toISOString(),
+            trainer: true,
+            metrics: {
+              avgPower,
+              np: finalMetrics.np,
+              tss: finalMetrics.tss,
+              avgHr
+            }
+          },
+          onUpdateStravaConnection
+        )
+          .then((res) => {
+            setStravaActivityUrl(res?.activityUrl || null);
+            setStravaUploadStatus(res?.isDuplicate ? 'duplicate' : 'uploaded');
+          })
+          .catch((upErr) => {
+            console.error('[TrainerTab] Strava upload error:', upErr);
+            setStravaUploadStatus('error');
+            setStravaUploadError(upErr.message || coreTr('Greška pri slanju na Stravu', 'Failed to upload to Strava'));
+          });
+      } else {
+        setStravaUploadStatus('error');
+        setStravaUploadError(coreTr('Nema podataka za .FIT datoteku.', 'No data available for .FIT file.'));
       }
     }
   };
@@ -2106,6 +2161,40 @@ export default function TrainerTab({
       setIntervalsUploadError(err.message || coreTr('Greška pri slanju na Intervals.icu', 'Failed to upload to Intervals.icu'));
     }
   }, [intervalsId, intervalsKey, workoutHistory, profile?.weight, workoutFromCalendar, sessionStartTime]);
+
+  const handleUploadToStrava = useCallback(async () => {
+    if ((!stravaConnection?.accessToken && !stravaConnection?.refreshToken) || workoutHistory.length === 0) return;
+    setStravaUploadStatus('uploading');
+    setStravaUploadError(null);
+    setStravaActivityUrl(null);
+    try {
+      const mass = profile?.weight || 75;
+      const workoutTitle = workoutFromCalendar ? workoutFromCalendar.title : coreTr('Slobodna Vožnja', 'Free Ride');
+      const built = buildFitUint8Array(workoutHistory, sessionStartTime, mass);
+      if (!built || !built.uint8) throw new Error(coreTr('Nema podataka za .FIT datoteku.', 'No data available for .FIT file.'));
+      const res = await uploadFitToStrava(
+        stravaConnection,
+        built.uint8,
+        {
+          name: workoutTitle,
+          startedAt: built.startTime?.toISOString() || sessionStartTime || new Date().toISOString(),
+          trainer: true,
+          metrics: summaryStats ? {
+            avgPower: summaryStats.avgPower,
+            np: summaryStats.np,
+            tss: summaryStats.tss,
+            avgHr: summaryStats.avgHr
+          } : {}
+        },
+        onUpdateStravaConnection
+      );
+      setStravaActivityUrl(res?.activityUrl || null);
+      setStravaUploadStatus(res?.isDuplicate ? 'duplicate' : 'uploaded');
+    } catch (err) {
+      setStravaUploadStatus('error');
+      setStravaUploadError(err.message || coreTr('Greška pri slanju na Stravu', 'Failed to upload to Strava'));
+    }
+  }, [stravaConnection, onUpdateStravaConnection, workoutHistory, profile?.weight, workoutFromCalendar, sessionStartTime, summaryStats]);
 
   const handleSkip = () => {
     let accumulatedToNext = 0;
@@ -2370,6 +2459,9 @@ export default function TrainerTab({
     setShowStopPrompt(false);
     setIntervalsUploadStatus(null);
     setIntervalsUploadError(null);
+    setStravaUploadStatus(null);
+    setStravaUploadError(null);
+    setStravaActivityUrl(null);
     setSaveStatus(null);
     setIsPlaying(false);
 
@@ -3020,6 +3112,11 @@ export default function TrainerTab({
         intervalsUploadStatus={intervalsUploadStatus}
         intervalsUploadError={intervalsUploadError}
         onRetryIntervalsUpload={handleRetryIntervalsUpload}
+        isStravaConfigured={Boolean(stravaConnection?.accessToken || stravaConnection?.refreshToken)}
+        stravaUploadStatus={stravaUploadStatus}
+        stravaUploadError={stravaUploadError}
+        stravaActivityUrl={stravaActivityUrl}
+        onUploadToStrava={handleUploadToStrava}
         handleReset={handleCloseWorkout}
         handleExportTcx={() => exportToTCX(workoutHistory, workoutFromCalendar?.title || tr('Slobodna_voznja', 'Free_Ride'), sessionStartTime, profile?.weight || 75)}
         handleExportFit={() => exportToFIT(workoutHistory, workoutFromCalendar?.title || tr('Slobodna_voznja', 'Free_Ride'), sessionStartTime, profile?.weight || 75)}

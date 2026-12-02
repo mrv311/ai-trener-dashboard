@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { X, Download, Activity, Heart, Zap, Clock, TrendingUp, BarChart2, Database, Pencil, Check, Loader2, Upload, Trash2, Sparkles, Dumbbell, Footprints, Waves, FileText, Image as ImageIcon } from 'lucide-react';
+import { X, Download, Activity, Heart, Zap, Clock, TrendingUp, BarChart2, Database, Pencil, Check, Loader2, Upload, Trash2, Sparkles, Dumbbell, Footprints, Waves, FileText, Image as ImageIcon, ExternalLink } from 'lucide-react';
 import { downloadActivityFitFile, getActivityStreams, updateActivityName } from '../services/intervalsApi';
+import { uploadFitToStrava } from '../services/stravaService';
 import { calculateEF, calculateVI, calculateCogganMetrics, calculateAerobicDecoupling } from '../utils/performanceMetrics';
-import { exportFITFromStream } from '../utils/exportUtils';
+import { exportFITFromStream, buildFitUint8ArrayFromStream } from '../utils/exportUtils';
 import { supabase } from '../services/supabaseClient';
 import { AreaChart, Area, XAxis, YAxis, Tooltip as RechartsTooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { parseFitFile, validateFitFile, calculateTSS } from '../utils/fitParser';
@@ -94,6 +95,8 @@ export default function ActivityDetailModal({
   onClose,
   intervalsId,
   intervalsKey,
+  stravaConnection = null,
+  onUpdateStravaConnection = null,
   userId,
   userProfile,
   workouts = [],
@@ -116,6 +119,7 @@ export default function ActivityDetailModal({
   const [isUploading, setIsUploading] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [showRideCard, setShowRideCard] = useState(false);
+  const [stravaSendState, setStravaSendState] = useState({ status: null, error: null, activityUrl: null });
   const titleInputRef = useRef(null);
   const fileInputRef = useRef(null);
   const aiSectionRef = useRef(null);
@@ -138,6 +142,7 @@ export default function ActivityDetailModal({
     if (activity) {
       setDisplayTitle(activity.title || tr('Trening', 'Workout'));
       setShowRideCard(false);
+      setStravaSendState({ status: null, error: null, activityUrl: null });
     }
   }, [activity?.id]); // Samo kad se aktivnost promijeni, NE na svaki re-render
 
@@ -523,6 +528,59 @@ export default function ActivityDetailModal({
       alert(error.message);
     } finally {
       setIsDownloading(false);
+    }
+  };
+
+  const isStravaConnected = Boolean(stravaConnection?.accessToken || stravaConnection?.refreshToken);
+  const canSendToStrava = Boolean(
+    isStravaConnected &&
+    supabaseMetrics?.stream_data &&
+    Array.isArray(supabaseMetrics.stream_data) &&
+    supabaseMetrics.stream_data.length > 0
+  );
+
+  const handleSendToStrava = async () => {
+    if (!canSendToStrava || stravaSendState.status === 'uploading') return;
+    setStravaSendState({ status: 'uploading', error: null, activityUrl: null });
+    try {
+      const firstPt = supabaseMetrics.stream_data[0];
+      const streamForExport = ('t' in firstPt || 'time' in firstPt)
+        ? supabaseMetrics.stream_data
+        : parseStreamData(supabaseMetrics.stream_data);
+      const startIso = supabaseMetrics.started_at || activity.started_at || (activity.date ? `${activity.date}T12:00:00` : new Date().toISOString());
+      const built = buildFitUint8ArrayFromStream(streamForExport, startIso);
+      if (!built || !built.uint8) {
+        throw new Error(tr('Nije moguće generirati .FIT datoteku za ovu aktivnost.', 'Unable to generate .FIT file for this activity.'));
+      }
+
+      const res = await uploadFitToStrava(
+        stravaConnection,
+        built.uint8,
+        {
+          name: displayTitle || activity.title || tr('ErgVibe Trening', 'ErgVibe Workout'),
+          startedAt: startIso,
+          trainer: true,
+          metrics: {
+            avgPower: supabaseMetrics.avg_power || streamMetrics.avgPower || 0,
+            np: supabaseMetrics.np || streamMetrics.np || 0,
+            tss: supabaseMetrics.tss || 0,
+            avgHr: supabaseMetrics.avg_hr || streamMetrics.avgHr || 0
+          }
+        },
+        onUpdateStravaConnection
+      );
+
+      setStravaSendState({
+        status: res?.isDuplicate ? 'duplicate' : 'uploaded',
+        error: null,
+        activityUrl: res?.activityUrl || null
+      });
+    } catch (err) {
+      setStravaSendState({
+        status: 'error',
+        error: err.message || tr('Greška pri slanju na Stravu.', 'Failed to upload to Strava.'),
+        activityUrl: null
+      });
     }
   };
 
@@ -1185,6 +1243,55 @@ export default function ActivityDetailModal({
                 <ImageIcon className="w-3.5 h-3.5" />
                 {tr('Strava Kartica', 'Ride Card')}
               </button>
+            )}
+
+            {canSendToStrava && (
+              stravaSendState.status === 'uploaded' || stravaSendState.status === 'duplicate' ? (
+                stravaSendState.activityUrl ? (
+                  <a
+                    href={stravaSendState.activityUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3.5 py-2 rounded-lg font-mono font-bold uppercase tracking-wider text-xs text-emerald-300 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 transition-all flex items-center gap-1.5"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    {stravaSendState.status === 'duplicate'
+                      ? tr('Već na Stravi', 'Already on Strava')
+                      : tr('Poslano na Stravu', 'Sent to Strava')}
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                ) : (
+                  <span className="px-3.5 py-2 rounded-lg font-mono font-bold uppercase tracking-wider text-xs text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 flex items-center gap-1.5">
+                    <Check className="w-3.5 h-3.5" />
+                    {stravaSendState.status === 'duplicate'
+                      ? tr('Već na Stravi', 'Already on Strava')
+                      : tr('Poslano na Stravu', 'Sent to Strava')}
+                  </span>
+                )
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleSendToStrava}
+                  disabled={stravaSendState.status === 'uploading'}
+                  title={stravaSendState.error || tr('Pošalji .FIT ove vožnje direktno na Stravu', 'Upload this ride .FIT directly to Strava')}
+                  className={`px-3.5 py-2 rounded-lg font-mono font-bold uppercase tracking-wider text-xs transition-all flex items-center gap-2 disabled:opacity-50 ${
+                    stravaSendState.status === 'error'
+                      ? 'text-rose-300 bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35'
+                      : 'text-white bg-[#FC4C02] hover:bg-[#e34402] shadow-md shadow-[#FC4C02]/20'
+                  }`}
+                >
+                  {stravaSendState.status === 'uploading' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5" />
+                  )}
+                  {stravaSendState.status === 'uploading'
+                    ? tr('Slanje...', 'Uploading...')
+                    : stravaSendState.status === 'error'
+                      ? tr('Ponovi Stravu', 'Retry Strava')
+                      : tr('Pošalji na Stravu', 'Send to Strava')}
+                </button>
+              )
             )}
 
             <button

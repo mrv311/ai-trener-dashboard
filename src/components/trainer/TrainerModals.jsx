@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Square, Award, CheckCircle2, Download, Route, Gauge, Loader2, AlertCircle, Clock, RefreshCw, Image as ImageIcon } from 'lucide-react';
+import { Square, Award, CheckCircle2, Download, Route, Gauge, Loader2, AlertCircle, Clock, RefreshCw, Image as ImageIcon, ExternalLink, UploadCloud } from 'lucide-react';
 import WorkoutAIAnalysisPanel from '../ai/WorkoutAIAnalysisPanel';
 import RideCardModal from '../RideCardModal';
 import { useI18n } from '../../i18n/I18nContext';
@@ -28,6 +28,11 @@ export default function TrainerModals({
   intervalsUploadStatus,
   intervalsUploadError,
   onRetryIntervalsUpload,
+  isStravaConfigured,
+  stravaUploadStatus,
+  stravaUploadError,
+  stravaActivityUrl,
+  onUploadToStrava,
   handleReset,
   handleExportTcx,
   handleExportFit,
@@ -306,6 +311,72 @@ export default function TrainerModals({
                     </button>
                   )}
                 </div>
+              )}
+
+              {isStravaConfigured && (
+                stravaUploadStatus ? (
+                  <div className={`flex items-center justify-between gap-2 w-full px-4 py-2.5 rounded-xl border text-xs font-bold ${
+                    stravaUploadStatus === 'uploading' ? 'bg-[#FC4C02]/10 border-[#FC4C02]/30 text-[#FC4C02]' :
+                    (stravaUploadStatus === 'uploaded' || stravaUploadStatus === 'duplicate') ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' :
+                    'bg-red-500/10 border-red-500/20 text-red-400'
+                  }`}>
+                    <div className="flex items-center gap-2 text-left min-w-0">
+                      {stravaUploadStatus === 'uploading' && (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                          <span>{tr('Slanje .FIT datoteke na Stravu...', 'Uploading .FIT file to Strava...')}</span>
+                        </>
+                      )}
+                      {stravaUploadStatus === 'uploaded' && (
+                        <>
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>{tr('Poslano na Stravu', 'Uploaded to Strava')}</span>
+                        </>
+                      )}
+                      {stravaUploadStatus === 'duplicate' && (
+                        <>
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>{tr('Trening već postoji na Stravi', 'Workout already exists on Strava')}</span>
+                        </>
+                      )}
+                      {stravaUploadStatus === 'error' && (
+                        <>
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate" title={stravaUploadError || ''}>
+                            {tr('Strava prijenos nije uspio', 'Strava upload failed')}
+                            {stravaUploadError ? `: ${stravaUploadError}` : ''}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    {(stravaUploadStatus === 'uploaded' || stravaUploadStatus === 'duplicate') && stravaActivityUrl && (
+                      <a
+                        href={stravaActivityUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FC4C02]/15 hover:bg-[#FC4C02]/25 text-[#FC4C02] text-[11px] font-black shrink-0 transition-colors"
+                      >
+                        {tr('Otvori na Stravi', 'Open on Strava')} <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                    {stravaUploadStatus === 'error' && onUploadToStrava && (
+                      <button
+                        onClick={onUploadToStrava}
+                        className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 text-red-300 text-[11px] font-black shrink-0 transition-colors"
+                      >
+                        <RefreshCw className="w-3 h-3" /> {tr('Ponovi', 'Retry')}
+                      </button>
+                    )}
+                  </div>
+                ) : onUploadToStrava ? (
+                  <button
+                    type="button"
+                    onClick={onUploadToStrava}
+                    className="flex items-center justify-center gap-2 w-full px-4 py-2.5 rounded-xl border border-[#FC4C02]/40 bg-[#FC4C02]/15 hover:bg-[#FC4C02]/25 text-[#FC4C02] text-xs font-bold uppercase tracking-wider transition-colors"
+                  >
+                    <UploadCloud className="w-4 h-4" /> {tr('Pošalji ovaj trening na Stravu', 'Send this ride to Strava')}
+                  </button>
+                ) : null
               )}
             </div>
 

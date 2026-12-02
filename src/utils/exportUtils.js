@@ -346,10 +346,18 @@ export const exportToFIT = (workoutHistory, workoutName = "Trening", sessionStar
   downloadFIT(built.uint8, workoutName, built.startTime);
 };
 
-export const exportFITFromStream = (streamData, title = "Trening", startedAtISO) => {
+export const buildFitUint8ArrayFromStream = (streamData, startedAtISO) => {
   if (!streamData || streamData.length === 0) return null;
   const startTime = startedAtISO ? new Date(startedAtISO) : new Date();
   const safeStart = isNaN(startTime.getTime()) ? new Date() : startTime;
-  const fitArray = generateFitData(streamData, safeStart);
-  downloadFIT(fitArray, title, safeStart);
+  return {
+    uint8: generateFitData(streamData, safeStart),
+    startTime: safeStart
+  };
+};
+
+export const exportFITFromStream = (streamData, title = "Trening", startedAtISO) => {
+  const built = buildFitUint8ArrayFromStream(streamData, startedAtISO);
+  if (!built) return;
+  downloadFIT(built.uint8, title, built.startTime);
 };
