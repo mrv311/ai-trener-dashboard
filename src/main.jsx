@@ -1,5 +1,6 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
+import { Analytics } from '@vercel/analytics/react'
 import App from './App.jsx'
 import { I18nProvider } from './i18n/I18nContext.jsx'
 import './index.css'
@@ -28,6 +29,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
       <I18nProvider>
         <App />
       </I18nProvider>
+      <Analytics />
     </ErrorBoundary>
   </React.StrictMode>,
 )
