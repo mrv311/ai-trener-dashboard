@@ -3255,8 +3255,8 @@ export default function TrainerTab({
   }, []);
 
   useEffect(() => {
-    if (onFullscreenChange) onFullscreenChange(isFullscreen);
-  }, [isFullscreen, onFullscreenChange]);
+    if (onFullscreenChange) onFullscreenChange(isFullscreen || miniHud.isDesktopMiniHud);
+  }, [isFullscreen, miniHud.isDesktopMiniHud, onFullscreenChange]);
 
   useEffect(() => {
     const onFsChange = () => {

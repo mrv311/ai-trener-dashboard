@@ -1371,7 +1371,7 @@ function DesktopMinimalHudBar({ pipState, ...props }) {
   };
 
   return (
-    <div className="fixed inset-0 z-[110] bg-zinc-950 bg-telemetry-grid text-zinc-200 flex flex-col overflow-hidden select-none">
+    <div className="fixed inset-0 z-[200] bg-zinc-950 bg-telemetry-grid text-zinc-200 flex flex-col overflow-hidden select-none">
       {/* Top 3px Zone Color Bar */}
       <div className={`w-full h-[3px] ${zoneBarClass} shrink-0 transition-colors duration-300`} />
 
@@ -1781,7 +1781,8 @@ function DesktopMinimalHudBar({ pipState, ...props }) {
 export function TrainerMiniHudPortal({ pipState, ...hudProps }) {
   if (!pipState) return null;
   if (pipState.pipMode === 'desktop') {
-    return <DesktopMinimalHudBar pipState={pipState} {...hudProps} />;
+    if (typeof document === 'undefined' || !document.body) return null;
+    return createPortal(<DesktopMinimalHudBar pipState={pipState} {...hudProps} />, document.body);
   }
   if (pipState.pipMode !== 'doc' || !pipState.pipMountNode) {
     return null;
