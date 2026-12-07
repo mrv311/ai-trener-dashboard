@@ -73,7 +73,7 @@ function formatLocalTime(date) {
 /**
  * Append a BLE diagnostic event.
  * @param {'info'|'ok'|'warn'|'error'} level
- * @param {'PM'|'TRAINER'|'HR'|'CLICK'|'SYS'} sensor
+ * @param {'PM'|'TRAINER'|'HR'|'CLICK'|'OBC'|'SYS'} sensor
  * @param {string} event
  * @param {any} [detail]
  */

@@ -135,7 +135,7 @@ function buildRecord(userId, payload) {
     controlMode: payload?.controlMode === 'RES' ? 'RES' : 'ERG',
     virtualGear: Number(payload?.virtualGear) || 12,
     powerMatchEnabled: Boolean(payload?.powerMatchEnabled),
-    sensors: safeCloneJson(payload?.sensors) || { trainer: null, pm: null, hr: null, click: null }
+    sensors: safeCloneJson(payload?.sensors) || { trainer: null, pm: null, hr: null, click: null, obc: null }
   };
 }
 
@@ -355,7 +355,7 @@ export async function loadActiveWorkoutCheckpoint(userId) {
     controlMode: best.controlMode === 'RES' ? 'RES' : 'ERG',
     virtualGear: Number(best.virtualGear) || 12,
     powerMatchEnabled: Boolean(best.powerMatchEnabled),
-    sensors: best.sensors || { trainer: null, pm: null, hr: null, click: null }
+    sensors: best.sensors || { trainer: null, pm: null, hr: null, click: null, obc: null }
   };
 }
 
@@ -419,7 +419,8 @@ export function buildRecoverySummary(snapshot) {
     sensors.trainer ? { key: 'trainer', label: sensors.trainer } : null,
     sensors.pm ? { key: 'pm', label: sensors.pm } : null,
     sensors.hr ? { key: 'hr', label: sensors.hr } : null,
-    sensors.click ? { key: 'click', label: sensors.click } : null
+    sensors.click ? { key: 'click', label: sensors.click } : null,
+    sensors.obc ? { key: 'obc', label: sensors.obc } : null
   ].filter(Boolean);
 
   const savedDate = snapshot.savedAt ? new Date(snapshot.savedAt) : null;

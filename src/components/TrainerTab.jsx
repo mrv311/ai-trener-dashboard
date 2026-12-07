@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { Bluetooth, BluetoothConnected, Heart, Zap, Play, Pause, Square, FastForward, Plus, Minus, Settings2, Award, UploadCloud, CheckCircle2, Activity, X, Gamepad2, ArrowUpDown, RotateCcw, Battery, Maximize2, Minimize2, PictureInPicture2, Loader2, AlertCircle, FileText, Copy, Trash2, Search, ShieldCheck } from 'lucide-react';
+import { Bluetooth, BluetoothConnected, Heart, Zap, Play, Pause, Square, FastForward, Plus, Minus, Settings2, Award, UploadCloud, CheckCircle2, Activity, X, Gamepad2, Radio, ArrowUpDown, RotateCcw, Battery, Maximize2, Minimize2, PictureInPicture2, Loader2, AlertCircle, FileText, Copy, Trash2, Search, ShieldCheck } from 'lucide-react';
 import TrainerModals from './trainer/TrainerModals';
 import TrainerGraph from './trainer/TrainerGraph';
 import { useTrainerMiniHud, TrainerMiniHudPortal } from './trainer/TrainerMiniHud';
@@ -34,6 +34,11 @@ import {
   gearToResistancePercent,
   gearToSimulatedGrade
 } from '../services/zwiftClickService';
+import {
+  OpenBikeControlController,
+  OBC_BUTTON,
+  OBC_HAPTIC_PATTERN
+} from '../services/openBikeControlService';
 import { useI18n } from '../i18n/I18nContext';
 import { tr as coreTr } from '../i18n/i18nCore.js';
 
@@ -334,11 +339,21 @@ export default function TrainerTab({
   const ergHoldTimerRef = useRef(null);
   const ergLongPressFiredRef = useRef(false);
 
+  // OpenBikeControl (standardni otvoreni BLE protokol za kontrolere i pametne bicikle)
+  const obcRef = useRef(null);
+  if (!obcRef.current) {
+    obcRef.current = new OpenBikeControlController();
+  }
+  const [obcState, setObcState] = useState(() => obcRef.current.getSnapshot());
+  const [showObcSettings, setShowObcSettings] = useState(false);
+  const obcHoldTimerRef = useRef(null);
+  const obcHoldIntervalRef = useRef(null);
+
   // BLE spajanje i siguran prijelaz iz punog zaslona (sprječava Chromium ChooserBubbleUi deadlock u Fullscreenu)
-  const [bleConnectingType, setBleConnectingType] = useState(null); // 'trainer' | 'pm' | 'hr' | 'click' | null
+  const [bleConnectingType, setBleConnectingType] = useState(null); // 'trainer' | 'pm' | 'hr' | 'click' | 'obc' | null
   const bleConnectingRef = useRef(null);
   const [bleErrorBanner, setBleErrorBanner] = useState(null);
-  const [fullscreenBleModal, setFullscreenBleModal] = useState(null); // { target: 'trainer'|'pm'|'hr'|'click', lastConnectedLabel: string|null }
+  const [fullscreenBleModal, setFullscreenBleModal] = useState(null); // { target: 'trainer'|'pm'|'hr'|'click'|'obc', lastConnectedLabel: string|null }
   const [fsSettling, setFsSettling] = useState(false);
   const exitingFsForBleRef = useRef(false);
   const [showBleLogModal, setShowBleLogModal] = useState(false);
@@ -401,7 +416,7 @@ export default function TrainerTab({
   const activeRecoveryNonceRef = useRef(null);
   const lastSavedElapsedRef = useRef(-1);
   const autosaveDirtyRef = useRef(false);
-  const sessionSensorsRef = useRef({ trainer: null, pm: null, hr: null, click: null });
+  const sessionSensorsRef = useRef({ trainer: null, pm: null, hr: null, click: null, obc: null });
   const notifiedParentPersistedRef = useRef(false);
 
   useEffect(() => {
@@ -519,9 +534,16 @@ export default function TrainerTab({
         zwiftClickRef.current.disconnect();
       }
     } catch (e) { console.warn('Zwift Click disconnect error:', e); }
+    try {
+      if (obcRef.current) {
+        obcRef.current.disconnect();
+      }
+    } catch (e) { console.warn('OBC disconnect error:', e); }
     if (resHoldTimerRef.current) clearTimeout(resHoldTimerRef.current);
     if (resHoldIntervalRef.current) clearInterval(resHoldIntervalRef.current);
     if (ergHoldTimerRef.current) clearTimeout(ergHoldTimerRef.current);
+    if (obcHoldTimerRef.current) clearTimeout(obcHoldTimerRef.current);
+    if (obcHoldIntervalRef.current) clearInterval(obcHoldIntervalRef.current);
     if (shiftToastTimerRef.current) clearTimeout(shiftToastTimerRef.current);
 
     setCurrentCadence(0);
@@ -721,7 +743,7 @@ export default function TrainerTab({
     autosaveDirtyRef.current = false;
     activeRecoveryNonceRef.current = null;
     notifiedParentPersistedRef.current = false;
-    sessionSensorsRef.current = { trainer: null, pm: null, hr: null, click: null };
+    sessionSensorsRef.current = { trainer: null, pm: null, hr: null, click: null, obc: null };
 
     // Reset svih lokalnih stanja trenažera
     setIsPlaying(false);
@@ -898,6 +920,7 @@ export default function TrainerTab({
   useEffect(() => {
     if (isPlaying && stepRemaining <= 3 && stepRemaining > 0 && currentStepIndex < workoutRecipe.length - 1) {
       playBeep(800, 0.2);
+      obcRef.current?.sendHaptic(OBC_HAPTIC_PATTERN.SHORT, 2, 0x45);
     }
   }, [elapsedTime, isPlaying]);
 
@@ -1840,6 +1863,31 @@ export default function TrainerTab({
     });
   }, [showHudToast]);
 
+  const setVirtualGearDirect = useCallback((targetGear, source = '') => {
+    const clamped = Math.max(VIRTUAL_GEAR_MIN, Math.min(VIRTUAL_GEAR_MAX, Math.round(Number(targetGear) || VIRTUAL_GEAR_DEFAULT)));
+    setVirtualGear(prev => {
+      if (clamped !== prev) {
+        playShiftSound(clamped > prev ? 'up' : 'down');
+        try {
+          localStorage.setItem('ergvibe_virtual_gear', String(clamped));
+        } catch {
+          // ignore
+        }
+      }
+      const nextPct = gearToResistancePercent(clamped);
+      const nextGrade = gearToSimulatedGrade(clamped);
+      const modeDetail = resParamsRef.current.resPhysicsMode === 'SIM'
+        ? coreTr(`Nagib ${nextGrade > 0 ? '+' : ''}${nextGrade.toFixed(1)}%`, `Grade ${nextGrade > 0 ? '+' : ''}${nextGrade.toFixed(1)}%`)
+        : coreTr(`Otpor ${nextPct}%`, `Resistance ${nextPct}%`);
+      showHudToast(
+        coreTr(`Brzina ${clamped} / ${VIRTUAL_GEAR_MAX}`, `Gear ${clamped} / ${VIRTUAL_GEAR_MAX}`),
+        `${source ? `${source} · ` : ''}${modeDetail}`,
+        'indigo'
+      );
+      return clamped;
+    });
+  }, [showHudToast]);
+
   const toggleResPhysicsMode = useCallback(() => {
     setResPhysicsMode(prev => {
       const next = prev === 'RES' ? 'SIM' : 'RES';
@@ -1904,12 +1952,72 @@ export default function TrainerTab({
     connectZwiftClickDirect();
   };
 
+  const connectObcDirect = async (acceptAll = false) => {
+    const controller = obcRef.current;
+    if (!controller) return;
+    if (bleConnectingRef.current) {
+      showHudToast(coreTr('Bluetooth zauzet', 'Bluetooth busy'), coreTr('Pričekaj završetak trenutnog traženja', 'Wait for current scan to finish'), 'amber');
+      return;
+    }
+    if (!navigator.bluetooth) {
+      setBleErrorBanner(coreTr('Tvoj preglednik ne podržava Web Bluetooth (koristi Google Chrome ili Microsoft Edge).', 'Your browser does not support Web Bluetooth (use Google Chrome or Microsoft Edge).'));
+      return;
+    }
+    try {
+      const connectPromise = controller.requestAndConnect({ acceptAll });
+      bleConnectingRef.current = 'obc';
+      setBleConnectingType('obc');
+      setBleErrorBanner(null);
+      logBleEvent(
+        'info',
+        'OBC',
+        acceptAll
+          ? coreTr('Otvoren fallback Bluetooth izbornik za sve uređaje (OBC)', 'Opened fallback all-devices Bluetooth picker (OBC)')
+          : coreTr('Otvoren Bluetooth izbornik za OpenBikeControl', 'Opened Bluetooth picker for OpenBikeControl')
+      );
+
+      const snap = await connectPromise;
+      logBleEvent('ok', 'OBC', coreTr('OpenBikeControl spojen', 'OpenBikeControl connected'), snap?.deviceName || 'OpenBikeControl');
+      showHudToast(coreTr('OpenBikeControl spojen!', 'OpenBikeControl connected!'), snap?.deviceName || 'BLE Controller', 'emerald');
+      setFullscreenBleModal(prev => (prev ? { ...prev, lastConnectedLabel: snap?.deviceName || 'OpenBikeControl' } : null));
+    } catch (err) {
+      if (isUserCancelledBle(err)) {
+        logBleEvent('info', 'OBC', coreTr('Korisnik zatvorio OBC izbornik bez odabira', 'User closed OBC picker without selecting'));
+      } else {
+        logBleEvent('error', 'OBC', coreTr('Greška pri spajanju OpenBikeControla', 'Error connecting OpenBikeControl'), err);
+      }
+      const msg = formatBleErrorMessage(err, 'OpenBikeControl');
+      if (msg) setBleErrorBanner(msg);
+    } finally {
+      bleConnectingRef.current = null;
+      setBleConnectingType(null);
+    }
+  };
+
+  const connectObc = () => {
+    const controller = obcRef.current;
+    if (!controller) return;
+    if (controller.connected) {
+      sessionSensorsRef.current.obc = null;
+      controller.disconnect();
+      setShowObcSettings(false);
+      return;
+    }
+    if (isBrowserFullscreenActive()) {
+      openFullscreenBleHandoff('obc');
+      return;
+    }
+    connectObcDirect(false);
+  };
+
   const triggerDirectBleByKey = (sensorKey) => {
     if (sensorKey === 'trainer') connectTrainerDirect();
     else if (sensorKey === 'pm') connectPowerMeterDirect(false);
     else if (sensorKey === 'pm_all') connectPowerMeterDirect(true);
     else if (sensorKey === 'hr') connectHRDirect();
     else if (sensorKey === 'click') connectZwiftClickDirect();
+    else if (sensorKey === 'obc') connectObcDirect(false);
+    else if (sensorKey === 'obc_all') connectObcDirect(true);
   };
 
   const toggleMode = () => setControlMode(prev => prev === 'ERG' ? 'RES' : 'ERG');
@@ -2211,6 +2319,24 @@ export default function TrainerTab({
     }
   };
 
+  const handlePreviousInterval = () => {
+    if (!workoutRecipe.length) return;
+    let stepStart = 0;
+    for (let i = 0; i < currentStepIndex; i++) {
+      stepStart += workoutRecipe[i].duration;
+    }
+    if (stepElapsed > 5 || currentStepIndex === 0) {
+      setElapsedTime(stepStart);
+    } else {
+      const prevStart = Math.max(0, stepStart - (workoutRecipe[currentStepIndex - 1]?.duration || 0));
+      setElapsedTime(prevStart);
+    }
+    autosaveDirtyRef.current = true;
+    setTimeout(() => {
+      persistCheckpointNow(true);
+    }, 100);
+  };
+
   const handleExtend = () => {
     setWorkoutRecipe(prev => {
       const newRecipe = [...prev];
@@ -2245,6 +2371,12 @@ export default function TrainerTab({
       sessionSensorsRef.current.click = zwiftClickState.deviceName || 'Zwift Click';
     }
   }, [zwiftClickState.connected, zwiftClickState.deviceName]);
+
+  useEffect(() => {
+    if (obcState.connected) {
+      sessionSensorsRef.current.obc = obcState.deviceName || 'OpenBikeControl';
+    }
+  }, [obcState.connected, obcState.deviceName]);
 
   const autosaveStateRef = useRef({
     userId,
@@ -2477,7 +2609,8 @@ export default function TrainerTab({
         trainer: snap.sensors.trainer || null,
         pm: snap.sensors.pm || null,
         hr: snap.sensors.hr || null,
-        click: snap.sensors.click || null
+        click: snap.sensors.click || null,
+        obc: snap.sensors.obc || null
       };
     }
 
@@ -2621,6 +2754,204 @@ export default function TrainerTab({
 
     return () => {
       clearHoldTimers();
+    };
+  }, []);
+
+  // --- OPENBIKECONTROL POVEZIVANJE AKCIJA ---
+  const obcActionRef = useRef({
+    controlMode,
+    showStopPrompt,
+    isFinished,
+    handleSkip,
+    handlePreviousInterval,
+    togglePlayPause,
+    shiftVirtualGear,
+    setVirtualGearDirect,
+    showHudToast,
+    toggleMiniHud: miniHud.toggleMiniHud
+  });
+
+  useEffect(() => {
+    obcActionRef.current = {
+      controlMode,
+      showStopPrompt,
+      isFinished,
+      handleSkip,
+      handlePreviousInterval,
+      togglePlayPause,
+      shiftVirtualGear,
+      setVirtualGearDirect,
+      showHudToast,
+      toggleMiniHud: miniHud.toggleMiniHud
+    };
+  }, [controlMode, showStopPrompt, isFinished, handleSkip, handlePreviousInterval, togglePlayPause, shiftVirtualGear, setVirtualGearDirect, showHudToast, miniHud.toggleMiniHud]);
+
+  useEffect(() => {
+    const controller = obcRef.current;
+    if (!controller) return;
+
+    const clearObcHoldTimers = () => {
+      if (obcHoldTimerRef.current) clearTimeout(obcHoldTimerRef.current);
+      if (obcHoldIntervalRef.current) clearInterval(obcHoldIntervalRef.current);
+      obcHoldTimerRef.current = null;
+      obcHoldIntervalRef.current = null;
+    };
+
+    const adjustErgBias = (deltaDir) => {
+      const ctx = obcActionRef.current;
+      const step = deltaDir > 0 ? 2 : -2;
+      playShiftSound(deltaDir > 0 ? 'up' : 'down');
+      setErgIntensity(prev => {
+        const next = Math.max(50, prev + step);
+        ctx.showHudToast(
+          coreTr(`ERG Intenzitet: ${next}%`, `ERG Intensity: ${next}%`),
+          `OBC (${step > 0 ? '+2%' : '-2%'})`,
+          'cyan'
+        );
+        return next;
+      });
+    };
+
+    controller.onStateChange = (snap) => {
+      setObcState(snap);
+    };
+
+    controller.onButtonDown = (buttonId, state) => {
+      const ctx = obcActionRef.current;
+      if (ctx.showStopPrompt || ctx.isFinished) return;
+
+      clearObcHoldTimers();
+
+      if (buttonId === OBC_BUTTON.SHIFT_UP || buttonId === OBC_BUTTON.SHIFT_DOWN) {
+        const delta = buttonId === OBC_BUTTON.SHIFT_UP ? 1 : -1;
+        if (ctx.controlMode === 'RES') {
+          ctx.shiftVirtualGear(delta, 'OBC');
+          controller.sendHaptic(OBC_HAPTIC_PATTERN.SHORT, 2, 0x55);
+          obcHoldTimerRef.current = setTimeout(() => {
+            obcHoldIntervalRef.current = setInterval(() => {
+              obcActionRef.current.shiftVirtualGear(delta, 'OBC Multi-Shift');
+              controller.sendHaptic(OBC_HAPTIC_PATTERN.SHORT, 2, 0x45);
+            }, 220);
+          }, 450);
+        } else {
+          adjustErgBias(delta);
+          controller.sendHaptic(OBC_HAPTIC_PATTERN.SHORT, 2, 0x55);
+          obcHoldTimerRef.current = setTimeout(() => {
+            obcHoldIntervalRef.current = setInterval(() => {
+              adjustErgBias(delta);
+            }, 250);
+          }, 450);
+        }
+        return;
+      }
+
+      if (buttonId === OBC_BUTTON.GEAR_SET) {
+        if (state >= 1) {
+          ctx.setVirtualGearDirect(state, 'OBC');
+          controller.sendHaptic(OBC_HAPTIC_PATTERN.SHORT, 2, 0x55);
+        }
+        return;
+      }
+
+      if (buttonId === OBC_BUTTON.DIFFICULTY_UP || buttonId === OBC_BUTTON.DIFFICULTY_DOWN) {
+        const delta = buttonId === OBC_BUTTON.DIFFICULTY_UP ? 1 : -1;
+        if (ctx.controlMode === 'ERG') {
+          adjustErgBias(delta);
+          controller.sendHaptic(OBC_HAPTIC_PATTERN.SHORT, 2, 0x55);
+          obcHoldTimerRef.current = setTimeout(() => {
+            obcHoldIntervalRef.current = setInterval(() => {
+              adjustErgBias(delta);
+            }, 250);
+          }, 450);
+        } else {
+          ctx.shiftVirtualGear(delta, 'OBC');
+          controller.sendHaptic(OBC_HAPTIC_PATTERN.SHORT, 2, 0x55);
+          obcHoldTimerRef.current = setTimeout(() => {
+            obcHoldIntervalRef.current = setInterval(() => {
+              obcActionRef.current.shiftVirtualGear(delta, 'OBC Multi-Shift');
+              controller.sendHaptic(OBC_HAPTIC_PATTERN.SHORT, 2, 0x45);
+            }, 220);
+          }, 450);
+        }
+        return;
+      }
+
+      if (buttonId === OBC_BUTTON.SKIP_INTERVAL) {
+        playBeep(950, 0.12);
+        setTimeout(() => playBeep(1280, 0.16), 130);
+        ctx.handleSkip();
+        ctx.showHudToast(coreTr('Sljedeći interval', 'Next interval'), 'OpenBikeControl', 'emerald');
+        controller.sendHaptic(OBC_HAPTIC_PATTERN.SUCCESS, 5, 0x80);
+        return;
+      }
+
+      if (buttonId === OBC_BUTTON.PREV_INTERVAL) {
+        playBeep(760, 0.12);
+        ctx.handlePreviousInterval();
+        ctx.showHudToast(coreTr('Prethodni interval', 'Previous interval'), 'OpenBikeControl', 'emerald');
+        controller.sendHaptic(OBC_HAPTIC_PATTERN.SHORT, 4, 0x70);
+        return;
+      }
+
+      if (buttonId === OBC_BUTTON.PAUSE) {
+        setIsPlaying(prev => {
+          if (!prev) return prev;
+          playBeep(720, 0.18);
+          ctx.showHudToast(coreTr('Trening pauziran', 'Workout paused'), 'OpenBikeControl', 'amber');
+          controller.sendHaptic(OBC_HAPTIC_PATTERN.SHORT, 4, 0x70);
+          return false;
+        });
+        return;
+      }
+
+      if (buttonId === OBC_BUTTON.RESUME) {
+        if (awaitingManualResumeRef.current) {
+          ctx.togglePlayPause();
+          controller.sendHaptic(OBC_HAPTIC_PATTERN.SUCCESS, 5, 0x80);
+        } else {
+          setIsPlaying(prev => {
+            if (prev) return prev;
+            playBeep(920, 0.15);
+            ctx.showHudToast(coreTr('Trening nastavljen', 'Workout resumed'), 'OpenBikeControl', 'emerald');
+            controller.sendHaptic(OBC_HAPTIC_PATTERN.SUCCESS, 5, 0x80);
+            return true;
+          });
+        }
+        return;
+      }
+
+      if (buttonId === OBC_BUTTON.CHANGE_MODE) {
+        setControlMode(prev => {
+          const next = prev === 'ERG' ? 'RES' : 'ERG';
+          playBeep(880, 0.1);
+          ctx.showHudToast(coreTr(`Mod: ${next}`, `Mode: ${next}`), 'OpenBikeControl', 'cyan');
+          return next;
+        });
+        controller.sendHaptic(OBC_HAPTIC_PATTERN.DOUBLE, 4, 0x75);
+        return;
+      }
+
+      if (buttonId === OBC_BUTTON.HUD_TOGGLE) {
+        ctx.toggleMiniHud();
+        controller.sendHaptic(OBC_HAPTIC_PATTERN.SHORT, 2, 0x50);
+      }
+    };
+
+    controller.onAnalogChange = (buttonId, state) => {
+      const ctx = obcActionRef.current;
+      if (ctx.showStopPrompt || ctx.isFinished) return;
+      if (buttonId === OBC_BUTTON.GEAR_SET && state >= 1) {
+        ctx.setVirtualGearDirect(state, 'OBC');
+        controller.sendHaptic(OBC_HAPTIC_PATTERN.SHORT, 2, 0x55);
+      }
+    };
+
+    controller.onButtonUp = () => {
+      clearObcHoldTimers();
+    };
+
+    return () => {
+      clearObcHoldTimers();
     };
   }, []);
 
@@ -2853,7 +3184,8 @@ export default function TrainerTab({
     trainer: { label: tr('FTMS Trenažer', 'FTMS Trainer'), connected: isPowerConnected, detail: localizeSensorName(trainerDeviceName) || tr('Trenažer', 'Trainer') },
     pm: { label: 'PowerMeter', connected: isPmConnected, detail: pmDeviceName || 'PowerMeter' },
     hr: { label: tr('Pulsmetar', 'HR Monitor'), connected: isHrConnected, detail: tr('Pulsmetar', 'HR Monitor') },
-    click: { label: 'Zwift Click', connected: zwiftClickState.connected, detail: zwiftClickState.deviceName || 'Zwift Click' }
+    click: { label: 'Zwift Click', connected: zwiftClickState.connected, detail: zwiftClickState.deviceName || 'Zwift Click' },
+    obc: { label: 'OpenBikeControl', connected: obcState.connected, detail: obcState.deviceName || 'OpenBikeControl' }
   };
 
   return (
@@ -2903,9 +3235,9 @@ export default function TrainerTab({
               </div>
             )}
 
-            {/* Brzi odabir svih 4 senzora na jednom mjestu prije povratka u Fullscreen */}
+            {/* Brzi odabir svih 5 senzora na jednom mjestu prije povratka u Fullscreen */}
             <div className="grid grid-cols-2 gap-2">
-              {(['trainer', 'pm', 'hr', 'click']).map((sKey) => {
+              {(['trainer', 'pm', 'hr', 'click', 'obc']).map((sKey) => {
                 const info = sensorMetaMap[sKey];
                 const isBusy = bleConnectingType === sKey;
                 const isSelected = fullscreenBleModal.target === sKey;
@@ -2966,6 +3298,22 @@ export default function TrainerTab({
                     BLE Log
                   </button>
                 </div>
+              </div>
+            )}
+
+            {fullscreenBleModal.target === 'obc' && !obcState.connected && (
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-teal-950/30 border border-teal-500/30 rounded-xl px-3 py-2">
+                <span className="text-[11px] text-zinc-300">
+                  {tr('OBC kontroler nije na popisu?', 'OBC controller not showing?')}
+                </span>
+                <button
+                  type="button"
+                  disabled={fsSettling || Boolean(bleConnectingType)}
+                  onClick={() => triggerDirectBleByKey('obc_all')}
+                  className="px-2.5 py-1 rounded-lg bg-teal-500/20 hover:bg-teal-500/30 text-teal-200 border border-teal-400/40 font-mono text-[10px] font-bold uppercase tracking-wider transition-colors"
+                >
+                  {tr('Svi BLE uređaji (OBC)', 'All BLE Devices (OBC)')}
+                </button>
               </div>
             )}
 
@@ -3363,6 +3711,54 @@ export default function TrainerTab({
           </button>
         </div>
 
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={connectObc}
+            title={
+              obcState.connected
+                ? tr('Spojen OBC: {name} (klikni za odspajanje)', 'Connected OBC: {name} (click to disconnect)', { name: obcState.deviceName })
+                : tr('Spoji OpenBikeControl kontroler ili BikeControl aplikaciju preko BLE-a', 'Connect OpenBikeControl controller or BikeControl app via BLE')
+            }
+            className={`flex items-center gap-2 px-2.5 md:px-3 short:px-2.5 py-1.5 md:py-2 short:py-1 rounded-lg font-bold transition-all border text-xs shrink-0 ${
+              obcState.connected
+                ? 'bg-teal-500/12 text-teal-300 border-teal-500/35'
+                : 'bg-zinc-950 hover:bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700'
+            }`}
+          >
+            <span className={`w-2 h-2 rounded-full shrink-0 ${obcState.connected ? 'bg-teal-400 shadow-[0_0_8px_rgba(45,212,191,0.9)]' : 'bg-zinc-600'}`} />
+            {bleConnectingType === 'obc' ? (
+              <Loader2 className="w-3.5 h-3.5 text-teal-400 animate-spin shrink-0" />
+            ) : (
+              <Radio className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+            )}
+            <span className="tracking-tight whitespace-nowrap">
+              {bleConnectingType === 'obc'
+                ? tr('Spajam OBC...', 'Connecting OBC...')
+                : obcState.connected
+                ? (obcState.deviceName || 'OBC')
+                : 'OBC'}
+            </span>
+            {obcState.connected && obcState.batteryLevel != null && (
+              <span className="text-[10px] font-mono telemetry-num text-teal-200 bg-teal-500/15 px-1.5 py-0.5 rounded border border-teal-400/30 flex items-center gap-0.5">
+                <Battery className="w-3 h-3" /> {obcState.batteryLevel}%
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowObcSettings(v => !v)}
+            title={tr('Postavke OpenBikeControl (OBC) protokola i haptike', 'OpenBikeControl (OBC) protocol & haptics settings')}
+            className={`p-1.5 md:p-2 short:p-1.5 rounded-lg border text-xs font-bold transition-colors shrink-0 ${
+              showObcSettings
+                ? 'bg-teal-400 text-zinc-950 border-teal-400'
+                : 'bg-zinc-950 hover:bg-zinc-900 text-zinc-400 hover:text-zinc-200 border-zinc-800'
+            }`}
+          >
+            <Settings2 className="w-3.5 h-3.5 md:w-4 md:h-4" />
+          </button>
+        </div>
+
         <div className="ml-auto flex items-center gap-1.5 shrink-0">
           <button
             type="button"
@@ -3600,6 +3996,123 @@ export default function TrainerTab({
         </div>
       )}
 
+      {/* OPENBIKECONTROL (OBC) POSTAVKE I DIJAGNOSTIKA */}
+      {showObcSettings && (
+        <div className="carbon-panel border-teal-400/35 rounded-xl p-3 md:p-4 space-y-2.5 shrink-0 animate-in fade-in">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Radio className="w-4 h-4 text-teal-400 shrink-0" />
+              <span className="text-xs md:text-sm font-display font-bold uppercase tracking-wider text-zinc-100">
+                OpenBikeControl (BLE)
+              </span>
+              {obcState.connected ? (
+                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-teal-500/15 text-teal-300 border border-teal-500/30">
+                  {tr('SPOJEN · AKCIJA: {count}', 'CONNECTED · ACTIONS: {count}', { count: obcState.actionCount })}
+                </span>
+              ) : (
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-zinc-800">
+                  {tr(
+                    'Nije spojen — uključi OBC kontroler ili BikeControl (BLE) i klikni "OBC"',
+                    'Not connected — start an OBC controller or BikeControl (BLE) and click "OBC"'
+                  )}
+                </span>
+              )}
+              {obcState.connected && obcState.appInfoSent && (
+                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                  App Info OK
+                </span>
+              )}
+              {obcState.connected && obcState.lastPacketHex && (
+                <span className="text-[10px] font-mono text-zinc-400 bg-zinc-950 px-2 py-0.5 rounded border border-zinc-800">
+                  BLE: {obcState.lastPacketHex}{obcState.lastActionLabel ? ` (${obcState.lastActionLabel})` : ''}
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => obcRef.current?.toggleHaptics()}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-bold transition-colors ${
+                  obcState.hapticsEnabled
+                    ? 'bg-teal-500/15 text-teal-300 border-teal-500/35'
+                    : 'bg-zinc-950 hover:bg-zinc-900 text-zinc-400 border-zinc-800'
+                }`}
+                title={tr('Šalji vibracije (haptiku) natrag na kompatibilni kontroler pri promjeni brzine ili odbrojavanju', 'Send vibration (haptics) back to compatible controllers on shifts and countdowns')}
+              >
+                {obcState.hapticsEnabled
+                  ? (obcState.connected && !obcState.hasHaptics ? tr('Haptika: ON (nije na uređaju)', 'Haptics: ON (N/A on device)') : tr('Haptika: ON', 'Haptics: ON'))
+                  : tr('Haptika: OFF', 'Haptics: OFF')}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => obcRef.current?.toggleSwapShiftButtons()}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-bold transition-colors ${
+                  obcState.swapShiftButtons
+                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                    : 'bg-zinc-950 hover:bg-zinc-900 text-zinc-300 border-zinc-800'
+                }`}
+                title={tr('Zamijeni ulogu Shift Up i Shift Down signala', 'Swap Shift Up and Shift Down button signals')}
+              >
+                <ArrowUpDown className="w-3.5 h-3.5" />
+                {obcState.swapShiftButtons ? tr('Shift: Obrnuto (-/+)', 'Shift: Swapped (-/+)') : tr('Shift: Standard (+/-)', 'Shift: Standard (+/-)')}
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleResPhysicsMode}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-mono font-bold transition-colors ${
+                  resPhysicsMode === 'SIM'
+                    ? 'bg-sky-500/15 text-sky-300 border-sky-500/35'
+                    : 'bg-volt-400/15 text-volt-300 border-volt-400/35'
+                }`}
+                title={tr('Odaberi šalje li virtualni mjenjač u RES modu linearni otpor kočnice (FTMS 0x04) ili simulirani nagib ceste (FTMS 0x11)', 'Choose whether virtual shifting in RES mode sends linear brake resistance (FTMS 0x04) or simulated road grade (FTMS 0x11)')}
+              >
+                {resPhysicsMode === 'RES' ? tr('RES: Kočnica (0x04)', 'RES: Resistance (0x04)') : tr('RES: Nagib SIM (0x11)', 'RES: Grade SIM (0x11)')}
+              </button>
+
+              {!obcState.connected && (
+                <button
+                  type="button"
+                  disabled={Boolean(bleConnectingType)}
+                  onClick={() => connectObcDirect(true)}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 border border-teal-500/35 text-xs font-bold transition-colors disabled:opacity-50"
+                  title={tr('Prikaži sve BLE uređaje ako kontroler ne oglašava OBC UUID unaprijed', 'Show all BLE devices if the controller does not advertise the OBC UUID upfront')}
+                >
+                  <Search className="w-3 h-3" /> {tr('Svi BLE uređaji (OBC)', 'All BLE Devices (OBC)')}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowObcSettings(false)}
+                className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800"
+                title={tr('Sakrij postavke', 'Hide settings')}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="text-[11px] text-zinc-400 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/80 pt-2">
+            <span>
+              <strong className="text-teal-300">{tr('Podržane OBC akcije:', 'Supported OBC actions:')}</strong>{' '}
+              <code className="font-mono text-zinc-200">Shift +/-</code> ·{' '}
+              <code className="font-mono text-zinc-200">Gear Set</code> ·{' '}
+              <code className="font-mono text-zinc-200">ERG +/-</code> ·{' '}
+              <code className="font-mono text-zinc-200">Skip / Prev</code> ·{' '}
+              <code className="font-mono text-zinc-200">Pause / Resume</code> ·{' '}
+              <code className="font-mono text-zinc-200">Mode ERG/RES</code> ·{' '}
+              <code className="font-mono text-zinc-200">HUD</code>
+            </span>
+            <span className="text-zinc-500 font-mono text-[10px]">
+              GATT d273f680 · Di2 / AXS / SB200 / BikeControl
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* DIJAGNOSTIČKE OBAVIJESTI ZA BLE / FTMS / ASSIOMA UNO */}
       {isPowerConnected && ftmsStatus === 'unsupported' && (
         <div className="bg-amber-950/50 border border-amber-500/40 text-amber-200 rounded-xl px-3 py-2 text-xs font-semibold flex items-center justify-between gap-2 shrink-0">
@@ -3652,7 +4165,7 @@ export default function TrainerTab({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 ml-auto">
-            {recoveredSensors && (['trainer', 'pm', 'hr', 'click']).map((sKey) => {
+            {recoveredSensors && (['trainer', 'pm', 'hr', 'click', 'obc']).map((sKey) => {
               const savedName = recoveredSensors[sKey];
               if (!savedName) return null;
               const info = sensorMetaMap[sKey];
@@ -3662,6 +4175,7 @@ export default function TrainerTab({
                 sKey === 'trainer' ? connectTrainer
                 : sKey === 'pm' ? connectPowerMeter
                 : sKey === 'hr' ? connectHR
+                : sKey === 'obc' ? connectObc
                 : connectZwiftClick;
 
               return (
@@ -3755,6 +4269,11 @@ export default function TrainerTab({
               {zwiftClickState.connected && (
                 <span className="bg-volt-400/10 text-volt-300 text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border border-volt-400/25">
                   CLICK READY
+                </span>
+              )}
+              {obcState.connected && (
+                <span className="bg-teal-500/10 text-teal-300 text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border border-teal-500/25">
+                  OBC READY
                 </span>
               )}
             </div>
