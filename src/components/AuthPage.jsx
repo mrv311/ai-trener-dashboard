@@ -6,7 +6,7 @@ import { startIntervalsOAuth } from '../services/intervalsOAuth';
 import { useI18n } from '../i18n/I18nContext';
 import LanguageSwitcher from '../i18n/LanguageSwitcher';
 
-export default function AuthPage({ onGuestLogin, authNotice, onClearNotice }) {
+export default function AuthPage({ onGuestLogin, authNotice, onClearNotice, onOpenDesktopModal }) {
   const { tr } = useI18n();
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState('');
@@ -160,6 +160,27 @@ export default function AuthPage({ onGuestLogin, authNotice, onClearNotice }) {
               <div className="flex-1 h-[100%] bg-rose-500/25 border-t-2 border-rose-500" />
               <div className="flex-1 h-[35%] bg-zinc-600/40 border-t-2 border-zinc-400" />
             </div>
+
+            {onOpenDesktopModal && (
+              <button
+                type="button"
+                onClick={onOpenDesktopModal}
+                className="mt-4 w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/15 border border-sky-500/30 hover:border-sky-400/50 text-left transition-all group"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Download className="w-4 h-4 text-sky-400 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-zinc-100 truncate">
+                      {tr('Preuzmi ErgVibe Desktop (Windows)', 'Download ErgVibe Desktop (Windows)')}
+                    </div>
+                    <div className="text-[11px] text-zinc-400 truncate">
+                      {tr('Auto-BLE bez Chrome flagova · Installer & Portable', 'Auto-BLE without Chrome flags · Installer & Portable')}
+                    </div>
+                  </div>
+                </div>
+                <ArrowRight className="w-4 h-4 text-sky-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
+              </button>
+            )}
           </div>
         </div>
 

@@ -3,7 +3,7 @@ import {
   Activity, Calendar as CalendarIcon,
   User, Loader2, Monitor, LogOut, Link as LinkIcon,
   MoreHorizontal, X, Database, ClipboardList, PanelLeftClose, PanelLeftOpen,
-  LogIn, Sparkles, RefreshCw, CheckCircle2, AlertCircle, RotateCcw, Play
+  LogIn, Sparkles, RefreshCw, CheckCircle2, AlertCircle, RotateCcw, Play, Download
 } from 'lucide-react';
 
 import CalendarTab from './components/CalendarTab';
@@ -17,7 +17,9 @@ import AuthPage from './components/AuthPage';
 import AuthModal from './components/AuthModal';
 import OnboardingModal from './components/OnboardingModal';
 import WorkoutRecoveryModal from './components/trainer/WorkoutRecoveryModal';
+import DesktopDownloadModal from './components/DesktopDownloadModal';
 import BrandLogo from './components/BrandLogo';
+import { isErgVibeDesktop } from './services/bleAutoConnectService';
 import { supabase } from './services/supabaseClient';
 import {
   loadActiveWorkoutCheckpoint,
@@ -81,6 +83,8 @@ export default function App() {
   const [isTrainerFullscreen, setIsTrainerFullscreen] = useState(false);
   const [hasMountedAiCoach, setHasMountedAiCoach] = useState(false);
   const [isAiCoachBusy, setIsAiCoachBusy] = useState(false);
+  const [showDesktopModal, setShowDesktopModal] = useState(false);
+  const isDesktopApp = useMemo(() => isErgVibeDesktop(), []);
 
   useEffect(() => {
     if (activeTab === 'aiCoach') {
@@ -750,11 +754,18 @@ export default function App() {
 
   if (!session && !isGuest) {
     return (
-      <AuthPage
-        onGuestLogin={() => setIsGuest(true)}
-        authNotice={authNotice}
-        onClearNotice={() => setAuthNotice(null)}
-      />
+      <>
+        <AuthPage
+          onGuestLogin={() => setIsGuest(true)}
+          authNotice={authNotice}
+          onClearNotice={() => setAuthNotice(null)}
+          onOpenDesktopModal={!isDesktopApp ? () => setShowDesktopModal(true) : undefined}
+        />
+        <DesktopDownloadModal
+          isOpen={showDesktopModal}
+          onClose={() => setShowDesktopModal(false)}
+        />
+      </>
     );
   }
 
@@ -878,6 +889,25 @@ export default function App() {
             >
               <LogIn className="w-4 h-4 shrink-0" />
               {!isSidebarCollapsed && <span className="ml-2.5 text-xs font-bold uppercase tracking-wider font-display">{tr('Prijava / Oblak', 'Sign In / Cloud')}</span>}
+            </button>
+          )}
+
+          {!isDesktopApp && (
+            <button
+              type="button"
+              onClick={() => setShowDesktopModal(true)}
+              title={tr('Preuzmi ErgVibe Desktop aplikaciju za Windows (Auto-BLE bez Chrome flagova)', 'Download ErgVibe Desktop App for Windows (Auto-BLE without Chrome flags)')}
+              className="w-full flex items-center justify-center md:justify-start px-0 md:px-3 py-2 short:py-1.5 rounded-lg transition-all text-sky-300 bg-sky-500/10 hover:bg-sky-500/15 border border-sky-500/25 hover:border-sky-400/45"
+            >
+              <Download className="w-4 h-4 shrink-0 text-sky-400" />
+              {!isSidebarCollapsed && (
+                <span className="ml-2.5 text-xs font-semibold flex-1 text-left flex items-center justify-between">
+                  <span>{tr('Desktop App', 'Desktop App')}</span>
+                  <span className="font-mono text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-400/30">
+                    WIN
+                  </span>
+                </span>
+              )}
             </button>
           )}
 
@@ -1247,6 +1277,12 @@ export default function App() {
         onSaveAsFinished={handleSaveRecoveredWorkout}
         onDiscard={handleDiscardRecoveredWorkout}
         onDismissForNow={() => setShowRecoveryModal(false)}
+      />
+
+      {/* DESKTOP APP DOWNLOAD MODAL */}
+      <DesktopDownloadModal
+        isOpen={showDesktopModal}
+        onClose={() => setShowDesktopModal(false)}
       />
     </div>
   );
