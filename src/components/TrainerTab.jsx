@@ -39,6 +39,18 @@ import {
   OBC_BUTTON,
   OBC_HAPTIC_PATTERN
 } from '../services/openBikeControlService';
+import {
+  BLE_AUTO_CONNECT_FLAG_URL,
+  BLE_SENSOR_ROLES,
+  getBleAutoConnectCapabilities,
+  isBleAutoConnectEnabled,
+  setBleAutoConnectEnabled,
+  getKnownBleDevices,
+  rememberKnownBleDevice,
+  forgetKnownBleDevice,
+  clearKnownBleDevices,
+  startBleAutoConnectSession
+} from '../services/bleAutoConnectService';
 import { useI18n } from '../i18n/I18nContext';
 import { tr as coreTr } from '../i18n/i18nCore.js';
 
@@ -359,6 +371,23 @@ export default function TrainerTab({
   const [showBleLogModal, setShowBleLogModal] = useState(false);
   const [bleLogs, setBleLogs] = useState(() => getBleLogs());
   const [bleLogCopied, setBleLogCopied] = useState(false);
+  const [autoBleEnabled, setAutoBleEnabled] = useState(() => isBleAutoConnectEnabled());
+  const [knownBleDevices, setKnownBleDevices] = useState(() => getKnownBleDevices());
+  const [autoBleStatus, setAutoBleStatus] = useState({
+    active: false,
+    phase: 'idle',
+    matchedRoles: [],
+    waitingRoles: [],
+    connectingRole: null,
+    connectedRoles: [],
+    failedRoles: [],
+    flagNeeded: false,
+    reason: null
+  });
+  const [bleFlagCopied, setBleFlagCopied] = useState(false);
+  const autoBleSessionRef = useRef(null);
+  const manualDisconnectedRolesRef = useRef(new Set());
+  const autoBleCaps = useMemo(() => getBleAutoConnectCapabilities(), []);
 
   useEffect(() => {
     return subscribeBleLogs((updated) => {
@@ -534,6 +563,12 @@ export default function TrainerTab({
         zwiftClickRef.current.disconnect();
       }
     } catch (e) { console.warn('Zwift Click disconnect error:', e); }
+    try {
+      if (autoBleSessionRef.current) {
+        autoBleSessionRef.current.stop('disconnect_all');
+        autoBleSessionRef.current = null;
+      }
+    } catch { /* ignore */ }
     try {
       if (obcRef.current) {
         obcRef.current.disconnect();
@@ -1478,6 +1513,8 @@ export default function TrainerTab({
       const device = await reqPromise;
       logBleEvent('info', 'HR', coreTr('Korisnik odabrao uređaj', 'User selected device'), device.name || device.id || coreTr('bez imena', 'unnamed'));
       await setupHRDevice(device);
+      manualDisconnectedRolesRef.current.delete('hr');
+      setKnownBleDevices(rememberKnownBleDevice('hr', device, 'Heart Rate'));
       showHudToast(coreTr('Pulsmetar spojen!', 'HR Monitor connected!'), device.name || 'Heart Rate', 'emerald');
       setFullscreenBleModal(prev => (prev ? { ...prev, lastConnectedLabel: device.name || coreTr('Pulsmetar', 'HR Monitor') } : null));
     } catch (err) {
@@ -1496,6 +1533,7 @@ export default function TrainerTab({
 
   const connectHR = () => {
     if (isHrConnected) {
+      manualDisconnectedRolesRef.current.add('hr');
       if (hrDeviceRef.current && hrDeviceRef.current.gatt?.connected) {
         hrDeviceRef.current.gatt.disconnect();
       }
@@ -1538,6 +1576,8 @@ export default function TrainerTab({
       const device = await reqPromise;
       logBleEvent('info', 'TRAINER', coreTr('Korisnik odabrao trenažer', 'User selected trainer'), device.name || device.id || coreTr('bez imena', 'unnamed'));
       await setupTrainerDevice(device);
+      manualDisconnectedRolesRef.current.delete('trainer');
+      setKnownBleDevices(rememberKnownBleDevice('trainer', device, 'FTMS Trainer'));
       showHudToast(coreTr('Trenažer spojen!', 'Trainer connected!'), device.name || coreTr('FTMS Trenažer', 'FTMS Trainer'), 'emerald');
       setFullscreenBleModal(prev => (prev ? { ...prev, lastConnectedLabel: device.name || coreTr('FTMS Trenažer', 'FTMS Trainer') } : null));
     } catch (err) {
@@ -1557,6 +1597,7 @@ export default function TrainerTab({
 
   const connectTrainer = () => {
     if (isPowerConnected) {
+      manualDisconnectedRolesRef.current.add('trainer');
       if (trainerDeviceRef.current && trainerDeviceRef.current.gatt?.connected) {
         trainerDeviceRef.current.gatt.disconnect();
       }
@@ -1612,6 +1653,8 @@ export default function TrainerTab({
       const device = await reqPromise;
       logBleEvent('info', 'PM', coreTr('Korisnik odabrao PowerMeter u izborniku', 'User selected PowerMeter in picker'), `${device.name || coreTr('(bez imena)', '(unnamed)')} [id=${device.id || '?'}]`);
       await setupPmDevice(device);
+      manualDisconnectedRolesRef.current.delete('pm');
+      setKnownBleDevices(rememberKnownBleDevice('pm', device, 'PowerMeter'));
       showHudToast(coreTr('PowerMeter spojen!', 'PowerMeter connected!'), device.name || 'PowerMeter', 'emerald');
       setFullscreenBleModal(prev => (prev ? { ...prev, lastConnectedLabel: device.name || 'PowerMeter' } : null));
     } catch (err) {
@@ -1636,6 +1679,7 @@ export default function TrainerTab({
 
   const connectPowerMeter = () => {
     if (isPmConnected) {
+      manualDisconnectedRolesRef.current.add('pm');
       pmIntentionalDisconnectRef.current = true;
       pmReconnectingRef.current = false;
       if (pmCharCleanupRef.current) {
@@ -1919,6 +1963,10 @@ export default function TrainerTab({
       logBleEvent('info', 'CLICK', coreTr('Otvoren Bluetooth izbornik za Zwift Click', 'Opened Bluetooth picker for Zwift Click'));
 
       const snap = await connectPromise;
+      manualDisconnectedRolesRef.current.delete('click');
+      if (controller.device) {
+        setKnownBleDevices(rememberKnownBleDevice('click', controller.device, snap?.deviceName || 'Zwift Click'));
+      }
       logBleEvent('ok', 'CLICK', coreTr('Zwift Click spojen', 'Zwift Click connected'), snap?.deviceName || 'Zwift Click');
       showHudToast(coreTr('Zwift Click spojen!', 'Zwift Click connected!'), coreTr('Spremno za virtualne brzine i ERG kontrolu', 'Ready for virtual shifting & ERG control'), 'emerald');
       setFullscreenBleModal(prev => (prev ? { ...prev, lastConnectedLabel: snap?.deviceName || 'Zwift Click' } : null));
@@ -1940,6 +1988,7 @@ export default function TrainerTab({
     const controller = zwiftClickRef.current;
     if (!controller) return;
     if (controller.connected) {
+      manualDisconnectedRolesRef.current.add('click');
       sessionSensorsRef.current.click = null;
       controller.disconnect();
       setShowClickSettings(false);
@@ -1977,6 +2026,10 @@ export default function TrainerTab({
       );
 
       const snap = await connectPromise;
+      manualDisconnectedRolesRef.current.delete('obc');
+      if (controller.device) {
+        setKnownBleDevices(rememberKnownBleDevice('obc', controller.device, snap?.deviceName || 'OpenBikeControl'));
+      }
       logBleEvent('ok', 'OBC', coreTr('OpenBikeControl spojen', 'OpenBikeControl connected'), snap?.deviceName || 'OpenBikeControl');
       showHudToast(coreTr('OpenBikeControl spojen!', 'OpenBikeControl connected!'), snap?.deviceName || 'BLE Controller', 'emerald');
       setFullscreenBleModal(prev => (prev ? { ...prev, lastConnectedLabel: snap?.deviceName || 'OpenBikeControl' } : null));
@@ -1998,6 +2051,7 @@ export default function TrainerTab({
     const controller = obcRef.current;
     if (!controller) return;
     if (controller.connected) {
+      manualDisconnectedRolesRef.current.add('obc');
       sessionSensorsRef.current.obc = null;
       controller.disconnect();
       setShowObcSettings(false);
@@ -2019,6 +2073,131 @@ export default function TrainerTab({
     else if (sensorKey === 'obc') connectObcDirect(false);
     else if (sensorKey === 'obc_all') connectObcDirect(true);
   };
+
+  // --- GARAŽA AUTO-BLE (OPCIONALNO AUTOMATSKO SPAJANJE POZNATIH UREĐAJA) ---
+  const stopAutoBleScan = useCallback((reason = 'stopped') => {
+    if (autoBleSessionRef.current) {
+      try {
+        autoBleSessionRef.current.stop(reason);
+      } catch { /* ignore */ }
+      autoBleSessionRef.current = null;
+    }
+  }, []);
+
+  const autoBleAttachRef = useRef(null);
+  autoBleAttachRef.current = async (role, device) => {
+    bleConnectingRef.current = role;
+    setBleConnectingType(role);
+    try {
+      if (role === 'trainer') {
+        await setupTrainerDevice(device);
+        setKnownBleDevices(rememberKnownBleDevice('trainer', device, 'FTMS Trainer'));
+        showHudToast(coreTr('Auto-BLE: Trenažer spojen!', 'Auto-BLE: Trainer connected!'), device.name || coreTr('FTMS Trenažer', 'FTMS Trainer'), 'emerald');
+      } else if (role === 'pm') {
+        await setupPmDevice(device);
+        setKnownBleDevices(rememberKnownBleDevice('pm', device, 'PowerMeter'));
+        showHudToast(coreTr('Auto-BLE: PowerMeter spojen!', 'Auto-BLE: PowerMeter connected!'), device.name || 'PowerMeter', 'emerald');
+      } else if (role === 'hr') {
+        await setupHRDevice(device);
+        setKnownBleDevices(rememberKnownBleDevice('hr', device, 'Heart Rate'));
+        showHudToast(coreTr('Auto-BLE: Pulsmetar spojen!', 'Auto-BLE: HR Monitor connected!'), device.name || 'Heart Rate', 'emerald');
+      } else if (role === 'click') {
+        const controller = zwiftClickRef.current;
+        if (!controller) throw new Error('Zwift Click controller missing');
+        await controller.connectDevice(device);
+        setKnownBleDevices(rememberKnownBleDevice('click', device, 'Zwift Click'));
+        showHudToast(coreTr('Auto-BLE: Zwift Click spojen!', 'Auto-BLE: Zwift Click connected!'), device.name || 'Zwift Click', 'emerald');
+      } else if (role === 'obc') {
+        const controller = obcRef.current;
+        if (!controller) throw new Error('OBC controller missing');
+        await controller.connectDevice(device);
+        setKnownBleDevices(rememberKnownBleDevice('obc', device, 'OpenBikeControl'));
+        showHudToast(coreTr('Auto-BLE: OBC spojen!', 'Auto-BLE: OBC connected!'), device.name || 'OpenBikeControl', 'emerald');
+      }
+    } finally {
+      if (bleConnectingRef.current === role) {
+        bleConnectingRef.current = null;
+        setBleConnectingType(null);
+      }
+    }
+  };
+
+  const isBleRoleConnectedLive = useCallback((role) => {
+    if (role === 'trainer') return Boolean(trainerDeviceRef.current?.gatt?.connected);
+    if (role === 'pm') return Boolean(isPmConnectedRef.current);
+    if (role === 'hr') return Boolean(hrDeviceRef.current?.gatt?.connected);
+    if (role === 'click') return Boolean(zwiftClickRef.current?.connected);
+    if (role === 'obc') return Boolean(obcRef.current?.connected);
+    return false;
+  }, []);
+
+  const startAutoBleScan = useCallback(({ clearManualSkips = false } = {}) => {
+    if (clearManualSkips) {
+      manualDisconnectedRolesRef.current.clear();
+    }
+    stopAutoBleScan('restart');
+
+    const tagMap = { trainer: 'TRAINER', pm: 'PM', hr: 'HR', click: 'CLICK', obc: 'OBC', SYS: 'SYS' };
+    const session = startBleAutoConnectSession({
+      skippedRoles: new Set(manualDisconnectedRolesRef.current),
+      isRoleConnected: isBleRoleConnectedLive,
+      isManualBusy: () => Boolean(bleConnectingRef.current),
+      attachRoleDevice: (role, device) => autoBleAttachRef.current(role, device),
+      onStatus: (nextStatus) => {
+        setAutoBleStatus(nextStatus);
+      },
+      onLog: (level, role, event, detail) => {
+        logBleEvent(level, tagMap[role] || 'SYS', event, detail);
+      },
+      timeoutMs: 90000,
+      settleDelayMs: 650
+    });
+    autoBleSessionRef.current = session;
+  }, [isBleRoleConnectedLive, stopAutoBleScan]);
+
+  const toggleAutoBleEnabled = useCallback(() => {
+    setAutoBleEnabled(prev => {
+      const next = setBleAutoConnectEnabled(!prev);
+      if (!next) {
+        stopAutoBleScan('disabled');
+      }
+      return next;
+    });
+  }, [stopAutoBleScan]);
+
+  const handleForgetKnownDevice = useCallback((role) => {
+    setKnownBleDevices(forgetKnownBleDevice(role));
+  }, []);
+
+  const handleClearKnownDevices = useCallback(() => {
+    stopAutoBleScan('cleared');
+    setKnownBleDevices(clearKnownBleDevices());
+  }, [stopAutoBleScan]);
+
+  const handleCopyBleFlagUrl = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(BLE_AUTO_CONNECT_FLAG_URL);
+      setBleFlagCopied(true);
+      setTimeout(() => setBleFlagCopied(false), 2000);
+    } catch {
+      // Fallback
+    }
+  }, []);
+
+  // Pokreni Auto-BLE samo ako ga je korisnik eksplicitno uključio (opt-in za garažu)
+  useEffect(() => {
+    if (!autoBleEnabled) return undefined;
+    const known = getKnownBleDevices();
+    if (Object.keys(known).length === 0) return undefined;
+
+    const timer = setTimeout(() => {
+      startAutoBleScan({ clearManualSkips: false });
+    }, 800);
+
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [autoBleEnabled, startAutoBleScan]);
 
   const toggleMode = () => setControlMode(prev => prev === 'ERG' ? 'RES' : 'ERG');
   const increaseErg = () => setErgIntensity(prev => prev + 2);
@@ -3371,7 +3550,7 @@ export default function TrainerTab({
       {/* MODAL: BLE DIJAGNOSTIKA, LOGOVI I FAVERO ASSIOMA FALLBACK */}
       {showBleLogModal && (
         <div className="fixed inset-0 z-[120] bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 md:p-6 animate-in fade-in duration-150">
-          <div className="carbon-panel border-violet-400/40 rounded-2xl p-4 md:p-5 max-w-2xl w-full max-h-[90vh] shadow-2xl flex flex-col gap-3">
+          <div className="carbon-panel border-violet-400/40 rounded-2xl p-4 md:p-5 max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl flex flex-col gap-3">
             <div className="flex items-start justify-between gap-3 shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 rounded-xl bg-violet-500/15 border border-violet-500/35 text-violet-300 shrink-0">
@@ -3395,6 +3574,169 @@ export default function TrainerTab({
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {/* Garaža Auto-BLE: opcionalno automatsko spajanje poznatih uređaja */}
+            {(() => {
+              const knownRoles = BLE_SENSOR_ROLES.filter((r) => Boolean(knownBleDevices[r]));
+              const roleConnected = (r) => (
+                r === 'trainer' ? isPowerConnected
+                  : r === 'pm' ? isPmConnected
+                  : r === 'hr' ? isHrConnected
+                  : r === 'click' ? zwiftClickState.connected
+                  : obcState.connected
+              );
+              const roleLabel = (r) => (
+                r === 'trainer' ? tr('Trenažer', 'Trainer')
+                  : r === 'pm' ? 'PowerMeter'
+                  : r === 'hr' ? tr('Pulsmetar', 'HR')
+                  : r === 'click' ? 'Zwift Click'
+                  : 'OBC'
+              );
+              const showFlagHint = autoBleEnabled && (autoBleStatus.flagNeeded || !autoBleCaps.hasWatchAdvertisements);
+              return (
+                <div className="bg-zinc-950/90 border border-sky-500/30 rounded-xl p-3 space-y-2.5 shrink-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-sky-300 flex items-center gap-1.5">
+                        <BluetoothConnected className="w-3.5 h-3.5" />
+                        <span>{tr('Garaža Auto-BLE (poznati uređaji)', 'Garage Auto-BLE (known devices)')}</span>
+                      </div>
+                      <p className="text-[11px] text-zinc-400 mt-0.5">
+                        {tr(
+                          'Opcionalno: automatski spoji jednom uparene senzore čim se probude, bez Chrome izbornika.',
+                          'Optional: automatically reconnect previously paired sensors when they wake up, without the Chrome picker.'
+                        )}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={toggleAutoBleEnabled}
+                      className={`px-3 py-1.5 rounded-lg font-mono text-xs font-bold uppercase tracking-wider border transition-all shrink-0 ${
+                        autoBleEnabled
+                          ? 'bg-sky-400 text-zinc-950 border-sky-300 shadow-[0_0_12px_rgba(56,189,248,0.28)]'
+                          : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border-zinc-700'
+                      }`}
+                    >
+                      {autoBleEnabled ? 'Auto-BLE ON' : 'Auto-BLE OFF'}
+                    </button>
+                  </div>
+
+                  {knownRoles.length === 0 ? (
+                    <div className="text-[11px] text-zinc-500 font-mono">
+                      {tr(
+                        'Još nema zapamćenih senzora — spoji ih jednom ručno pa će ih ErgVibe i Chrome zapamtiti.',
+                        'No remembered sensors yet — connect them once manually so ErgVibe and Chrome remember them.'
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {knownRoles.map((role) => {
+                          const entry = knownBleDevices[role];
+                          const connected = roleConnected(role);
+                          const isConnectingThis = autoBleStatus.connectingRole === role;
+                          const isWaitingThis = autoBleStatus.waitingRoles.includes(role);
+                          return (
+                            <span
+                              key={role}
+                              className={`inline-flex items-center gap-1.5 pl-2 pr-1 py-1 rounded-lg border text-[11px] font-mono ${
+                                connected
+                                  ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-300'
+                                  : isConnectingThis
+                                  ? 'bg-sky-500/15 border-sky-400/40 text-sky-200'
+                                  : isWaitingThis
+                                  ? 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                                  : 'bg-zinc-900 border-zinc-800 text-zinc-300'
+                              }`}
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  connected
+                                    ? 'bg-emerald-400'
+                                    : isConnectingThis || isWaitingThis
+                                    ? 'bg-sky-400 animate-pulse'
+                                    : 'bg-zinc-600'
+                                }`}
+                              />
+                              <span className="font-bold">{roleLabel(role)}:</span>
+                              <span className="truncate max-w-[130px]">{entry.name || tr('uređaj', 'device')}</span>
+                              <button
+                                type="button"
+                                onClick={() => handleForgetKnownDevice(role)}
+                                title={tr('Zaboravi ovaj uređaj', 'Forget this device')}
+                                className="p-0.5 rounded hover:bg-zinc-800 text-zinc-500 hover:text-rose-300 transition-colors"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </span>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {autoBleStatus.active ? (
+                          <button
+                            type="button"
+                            onClick={() => stopAutoBleScan('user_stop')}
+                            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/35 font-mono text-[11px] font-bold uppercase tracking-wider transition-colors"
+                          >
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>{tr('Zaustavi čekanje', 'Stop waiting')}</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => startAutoBleScan({ clearManualSkips: true })}
+                            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/35 font-mono text-[11px] font-bold uppercase tracking-wider transition-colors"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>{tr('Spoji poznate sada', 'Connect known now')}</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleClearKnownDevices}
+                          className="px-2 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-rose-300 border border-zinc-800 font-mono text-[11px] transition-colors"
+                        >
+                          {tr('Zaboravi sve', 'Forget all')}
+                        </button>
+                        {autoBleStatus.active && (
+                          <span className="text-[11px] text-sky-300/90 font-mono">
+                            {autoBleStatus.connectingRole
+                              ? tr('Spajam {role}...', 'Connecting {role}...', { role: roleLabel(autoBleStatus.connectingRole) })
+                              : tr('Čekam buđenje senzora (zavrti pedale / pritisni tipku)...', 'Waiting for sensors to wake (spin pedals / press button)...')}
+                          </span>
+                        )}
+                      </div>
+                    </>
+                  )}
+
+                  {showFlagHint && (
+                    <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-2 text-[11px] text-amber-200/95 space-y-1.5">
+                      <p className="leading-relaxed">
+                        {tr(
+                          'Za automatsko buđenje u Chromeu/Edgeu (bez dijaloga), jednom uključi ovaj flag na garažnom PC-u (Enabled) i restartaj preglednik:',
+                          'For automatic wake-and-connect in Chrome/Edge (without picker), enable this flag once on your garage PC and restart the browser:'
+                        )}
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <code className="flex-1 bg-black/50 border border-amber-500/25 rounded px-2 py-1 text-[10px] font-mono text-amber-100 select-all truncate">
+                          {BLE_AUTO_CONNECT_FLAG_URL}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={handleCopyBleFlagUrl}
+                          className="flex items-center gap-1 px-2 py-1 rounded bg-amber-400/20 hover:bg-amber-400/30 text-amber-100 border border-amber-400/35 font-mono text-[10px] font-bold uppercase shrink-0"
+                        >
+                          <Copy className="w-3 h-3" />
+                          <span>{bleFlagCopied ? tr('Kopirano!', 'Copied!') : tr('Kopiraj', 'Copy')}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Brze radnje: Svi BLE uređaji (Assioma Fallback) + Kopiraj + Očisti */}
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -3760,6 +4102,56 @@ export default function TrainerTab({
         </div>
 
         <div className="ml-auto flex items-center gap-1.5 shrink-0">
+          {autoBleEnabled && (() => {
+            const knownRoles = BLE_SENSOR_ROLES.filter((r) => Boolean(knownBleDevices[r]));
+            if (knownRoles.length === 0) return null;
+            const connectedKnown = knownRoles.filter((r) => (
+              r === 'trainer' ? isPowerConnected
+                : r === 'pm' ? isPmConnected
+                : r === 'hr' ? isHrConnected
+                : r === 'click' ? zwiftClickState.connected
+                : obcState.connected
+            )).length;
+            const allKnownConnected = connectedKnown === knownRoles.length;
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  if (autoBleStatus.active) {
+                    stopAutoBleScan('user_stop');
+                  } else if (allKnownConnected) {
+                    openBleDiagnosticModal();
+                  } else {
+                    startAutoBleScan({ clearManualSkips: true });
+                  }
+                }}
+                title={
+                  autoBleStatus.active
+                    ? tr('Auto-BLE osluškuje poznate senzore — klikni za zaustavljanje', 'Auto-BLE is listening for known sensors — click to stop')
+                    : allKnownConnected
+                    ? tr('Svi poznati senzori spojeni (klikni za Garaža Auto-BLE postavke)', 'All known sensors connected (click for Garage Auto-BLE settings)')
+                    : tr('Pokreni Auto-BLE spajanje poznatih senzora', 'Start Auto-BLE connection for known sensors')
+                }
+                className={`flex items-center gap-1.5 px-2 py-1.5 md:py-2 short:py-1 rounded-lg border font-mono text-[11px] font-bold uppercase tracking-wider transition-all ${
+                  autoBleStatus.active
+                    ? 'bg-sky-500/15 text-sky-300 border-sky-400/45 shadow-[0_0_10px_rgba(56,189,248,0.2)]'
+                    : allKnownConnected
+                    ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/15'
+                    : 'bg-zinc-950 hover:bg-zinc-900 text-sky-300 border-sky-500/35'
+                }`}
+              >
+                {autoBleStatus.active ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <BluetoothConnected className="w-3.5 h-3.5" />
+                )}
+                <span className="hidden lg:inline">
+                  Auto {connectedKnown}/{knownRoles.length}
+                </span>
+              </button>
+            );
+          })()}
+
           <button
             type="button"
             onClick={openBleDiagnosticModal}
