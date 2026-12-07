@@ -5,7 +5,8 @@ const {
   powerSaveBlocker,
   shell,
   session,
-  Menu
+  Menu,
+  screen
 } = require('electron');
 const path = require('path');
 const pkg = require('./package.json');
@@ -27,6 +28,113 @@ app.commandLine.appendSwitch('disable-renderer-backgrounding');
 
 let mainWindow = null;
 let powerSaveBlockerId = null;
+
+// Native TrainerRoad-style Minimal HUD window state
+const MINI_HUD_HEIGHTS = {
+  slim: 132,
+  standard: 212,
+  tall: 292
+};
+
+const miniHudState = {
+  active: false,
+  dock: 'bottom',
+  preset: 'standard',
+  normalBounds: null,
+  wasMaximized: false,
+  wasFullscreen: false
+};
+
+function emitMiniHudState() {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('ergvibe:mini-hud-state', {
+      active: miniHudState.active,
+      dock: miniHudState.dock,
+      preset: miniHudState.preset
+    });
+  }
+}
+
+function applyMiniHudBounds({ dock = miniHudState.dock, preset = miniHudState.preset, keepCurrentHeight = false } = {}) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const currentBounds = mainWindow.getBounds();
+  const display = screen.getDisplayMatching(currentBounds);
+  const workArea = display.workArea;
+
+  const safeDock = dock === 'top' ? 'top' : 'bottom';
+  const safePreset = MINI_HUD_HEIGHTS[preset] ? preset : 'standard';
+  const targetHeight = keepCurrentHeight
+    ? Math.max(120, Math.min(Math.round(workArea.height * 0.5), currentBounds.height))
+    : Math.min(MINI_HUD_HEIGHTS[safePreset], Math.round(workArea.height * 0.45));
+
+  const targetY = safeDock === 'top'
+    ? workArea.y
+    : workArea.y + workArea.height - targetHeight;
+
+  miniHudState.dock = safeDock;
+  miniHudState.preset = safePreset;
+
+  mainWindow.setBounds(
+    {
+      x: workArea.x,
+      y: targetY,
+      width: workArea.width,
+      height: targetHeight
+    },
+    true
+  );
+  emitMiniHudState();
+}
+
+function enterMiniHudMode(opts = {}) {
+  if (!mainWindow || mainWindow.isDestroyed()) return false;
+
+  if (!miniHudState.active) {
+    miniHudState.wasFullscreen = mainWindow.isFullScreen();
+    miniHudState.wasMaximized = mainWindow.isMaximized();
+    if (miniHudState.wasFullscreen) {
+      mainWindow.setFullScreen(false);
+    }
+    if (miniHudState.wasMaximized) {
+      mainWindow.unmaximize();
+    }
+    miniHudState.normalBounds = mainWindow.getBounds();
+    miniHudState.active = true;
+  }
+
+  mainWindow.setMinimumSize(680, 120);
+  mainWindow.setAlwaysOnTop(true, 'floating');
+  applyMiniHudBounds({
+    dock: opts.dock || miniHudState.dock,
+    preset: opts.preset || miniHudState.preset
+  });
+  return true;
+}
+
+function exitMiniHudMode() {
+  if (!mainWindow || mainWindow.isDestroyed()) return false;
+  if (!miniHudState.active) return true;
+
+  miniHudState.active = false;
+  mainWindow.setAlwaysOnTop(false);
+  mainWindow.setMinimumSize(1024, 680);
+
+  if (miniHudState.normalBounds) {
+    mainWindow.setBounds(miniHudState.normalBounds, true);
+  }
+  if (miniHudState.wasMaximized) {
+    mainWindow.maximize();
+  }
+  if (miniHudState.wasFullscreen) {
+    mainWindow.setFullScreen(true);
+  }
+
+  miniHudState.normalBounds = null;
+  miniHudState.wasMaximized = false;
+  miniHudState.wasFullscreen = false;
+  emitMiniHudState();
+  return true;
+}
 
 // Active Web Bluetooth scan callback state
 let pendingBleCallback = null;
@@ -272,10 +380,33 @@ ipcMain.handle('ergvibe:set-keep-awake', (_event, active) => {
 
 ipcMain.handle('ergvibe:toggle-fullscreen', () => {
   if (!mainWindow || mainWindow.isDestroyed()) return false;
+  if (miniHudState.active) {
+    exitMiniHudMode();
+  }
   const next = !mainWindow.isFullScreen();
   mainWindow.setFullScreen(next);
   return next;
 });
+
+ipcMain.handle('ergvibe:mini-hud-enter', (_event, opts) => {
+  return enterMiniHudMode(opts || {});
+});
+
+ipcMain.handle('ergvibe:mini-hud-update', (_event, opts) => {
+  if (!miniHudState.active) return false;
+  applyMiniHudBounds(opts || {});
+  return true;
+});
+
+ipcMain.handle('ergvibe:mini-hud-exit', () => {
+  return exitMiniHudMode();
+});
+
+ipcMain.handle('ergvibe:mini-hud-get-state', () => ({
+  active: miniHudState.active,
+  dock: miniHudState.dock,
+  preset: miniHudState.preset
+}));
 
 ipcMain.handle('ergvibe:reload-app', () => {
   if (!mainWindow || mainWindow.isDestroyed()) return false;

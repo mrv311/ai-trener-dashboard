@@ -4,6 +4,7 @@ import {
   Play,
   Pause,
   FastForward,
+  Rewind,
   Plus,
   Minus,
   Heart,
@@ -11,16 +12,48 @@ import {
   Rows2,
   LayoutPanelTop,
   Minimize2,
+  Maximize2,
   Award,
-  ExternalLink
+  ExternalLink,
+  ArrowUpToLine,
+  ArrowDownToLine
 } from 'lucide-react';
 import { getZoneColorForTrainer } from '../../utils/performanceMetrics';
 import { VIRTUAL_GEAR_MAX } from '../../services/zwiftClickService';
 import { useI18n } from '../../i18n/I18nContext';
 
 const PIP_COMPACT_STORAGE_KEY = 'ergvibe_pip_compact';
+const DESKTOP_HUD_PREF_KEY = 'ergvibe_desktop_minihud_pref_v1';
 const STANDARD_PIP_SIZE = { width: 420, height: 232 };
 const COMPACT_PIP_SIZE = { width: 520, height: 112 };
+
+function hasDesktopMiniHudBridge() {
+  return typeof window !== 'undefined' && Boolean(window.ergvibeDesktop?.enterMiniHud);
+}
+
+function loadDesktopHudPrefs() {
+  if (typeof window === 'undefined') return { dock: 'bottom', preset: 'standard' };
+  try {
+    const raw = window.localStorage.getItem(DESKTOP_HUD_PREF_KEY);
+    if (!raw) return { dock: 'bottom', preset: 'standard' };
+    const parsed = JSON.parse(raw);
+    return {
+      dock: parsed?.dock === 'top' ? 'top' : 'bottom',
+      preset: ['slim', 'standard', 'tall'].includes(parsed?.preset) ? parsed.preset : 'standard'
+    };
+  } catch {
+    return { dock: 'bottom', preset: 'standard' };
+  }
+}
+
+function saveDesktopHudPrefs(prefs) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(DESKTOP_HUD_PREF_KEY, JSON.stringify(prefs));
+  } catch {
+    // ignore
+  }
+}
 
 const ZONE_HEX_MAP = {
   'bg-zinc-500': '#71717a',
@@ -302,8 +335,11 @@ function drawCanvasHudFrame(ctx, props) {
 
 export function useTrainerMiniHud(hudProps) {
   const { tr } = useI18n();
-  const [pipMode, setPipMode] = useState(null); // null | 'doc' | 'video'
+  const [pipMode, setPipMode] = useState(null); // null | 'doc' | 'video' | 'desktop'
   const [pipMountNode, setPipMountNode] = useState(null);
+  const [desktopHudPrefs, setDesktopHudPrefs] = useState(() => loadDesktopHudPrefs());
+  const desktopHudPrefsRef = useRef(desktopHudPrefs);
+  desktopHudPrefsRef.current = desktopHudPrefs;
   const [isCompactStrip, setIsCompactStrip] = useState(() => {
     try {
       return localStorage.getItem(PIP_COMPACT_STORAGE_KEY) === 'true';
@@ -402,8 +438,55 @@ export function useTrainerMiniHud(hudProps) {
   const closeMiniHud = useCallback(() => {
     cleanupDocPip();
     cleanupVideoPip();
+    if (hasDesktopMiniHudBridge()) {
+      window.ergvibeDesktop.exitMiniHud?.().catch(() => {});
+    }
     setPipMode(null);
   }, [cleanupDocPip, cleanupVideoPip]);
+
+  const setDesktopHudLayout = useCallback(({ dock, preset } = {}) => {
+    const next = {
+      dock: dock || desktopHudPrefsRef.current.dock || 'bottom',
+      preset: preset || desktopHudPrefsRef.current.preset || 'standard'
+    };
+    desktopHudPrefsRef.current = next;
+    setDesktopHudPrefs(next);
+    saveDesktopHudPrefs(next);
+    if (hasDesktopMiniHudBridge()) {
+      window.ergvibeDesktop.updateMiniHud?.(next).catch(() => {});
+    }
+  }, []);
+
+  const openDesktopMiniHud = useCallback(async () => {
+    cleanupDocPip();
+    cleanupVideoPip();
+    const prefs = desktopHudPrefsRef.current;
+    try {
+      await window.ergvibeDesktop.enterMiniHud(prefs);
+      setPipMode('desktop');
+    } catch (err) {
+      console.warn('[MiniHUD] Desktop Mini-HUD error:', err);
+    }
+  }, [cleanupDocPip, cleanupVideoPip]);
+
+  // Sync if Electron main process exits Mini-HUD (e.g. via F11 fullscreen toggle)
+  useEffect(() => {
+    if (!hasDesktopMiniHudBridge() || !window.ergvibeDesktop?.onMiniHudState) return undefined;
+    return window.ergvibeDesktop.onMiniHudState((state) => {
+      if (!state) return;
+      if (!state.active) {
+        setPipMode((prev) => (prev === 'desktop' ? null : prev));
+      } else {
+        setPipMode('desktop');
+        const synced = {
+          dock: state.dock === 'top' ? 'top' : 'bottom',
+          preset: ['slim', 'standard', 'tall'].includes(state.preset) ? state.preset : 'standard'
+        };
+        desktopHudPrefsRef.current = synced;
+        setDesktopHudPrefs(synced);
+      }
+    });
+  }, []);
 
   const toggleCompactStrip = useCallback(() => {
     const currentlyCompact = isCompactStripRef.current || isAutoShortRef.current;
@@ -636,6 +719,10 @@ export function useTrainerMiniHud(hudProps) {
       closeMiniHud();
       return;
     }
+    if (hasDesktopMiniHudBridge()) {
+      openDesktopMiniHud();
+      return;
+    }
     if (typeof window !== 'undefined' && 'documentPictureInPicture' in window) {
       openDocumentPip();
     } else if (typeof document !== 'undefined' && document.pictureInPictureEnabled) {
@@ -647,7 +734,7 @@ export function useTrainerMiniHud(hudProps) {
         'amber'
       );
     }
-  }, [pipMode, closeMiniHud, openDocumentPip, openVideoCanvasPip, tr]);
+  }, [pipMode, closeMiniHud, openDesktopMiniHud, openDocumentPip, openVideoCanvasPip, tr]);
 
   // Redraw Canvas fallback PiP whenever live telemetry updates
   useEffect(() => {
@@ -691,10 +778,13 @@ export function useTrainerMiniHud(hudProps) {
 
   return {
     isPipOpen: Boolean(pipMode),
+    isDesktopMiniHud: pipMode === 'desktop',
     pipMode,
     pipMountNode,
     isCompact: isCompactStrip || isAutoShort,
     isCompactStrip,
+    desktopHudPrefs,
+    setDesktopHudLayout,
     toggleMiniHud,
     closeMiniHud,
     toggleCompactStrip
@@ -1202,8 +1292,498 @@ function MiniHudView({ pipState, ...props }) {
   );
 }
 
+function DesktopMinimalHudBar({ pipState, ...props }) {
+  const { tr } = useI18n();
+  const {
+    isPlaying,
+    isFinished,
+    summaryStats,
+    displayPower,
+    displayHR,
+    displayCadence,
+    isHrConnected,
+    isPmConnected,
+    isPowerConnected,
+    controlMode,
+    ergIntensity,
+    virtualGear,
+    resistanceLevel,
+    simulatedGrade,
+    resPhysicsMode,
+    currentStep,
+    currentStepIndex,
+    workoutRecipe,
+    stepName,
+    stepRemaining,
+    elapsedTime,
+    totalDuration,
+    progressPercent,
+    isStepRange,
+    minTargetWatts,
+    maxTargetWatts,
+    activeTargetPower,
+    nextStepWattsLabel,
+    shiftToast,
+    ftp = 200,
+    onTogglePlayPause,
+    onPreviousInterval,
+    onSkip,
+    onExtend,
+    onToggleMode,
+    onIncreaseErg,
+    onDecreaseErg,
+    onIncreaseRes,
+    onDecreaseRes
+  } = props;
+
+  const [viewportH, setViewportH] = useState(() => (typeof window !== 'undefined' ? window.innerHeight : 180));
+
+  useEffect(() => {
+    const onResize = () => setViewportH(window.innerHeight);
+    onResize();
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const isUltraSlim = viewportH < 130;
+  const isTall = viewportH >= 220;
+
+  const targetMeta = getTargetTelemetry(props);
+  const zoneBarClass = getZoneColorForTrainer(currentStep?.power || 55);
+  const totalRemaining = Math.max(0, (totalDuration || 0) - (elapsedTime || 0));
+  const clampedProgress = Math.min(100, Math.max(0, progressPercent || 0));
+  const dock = pipState?.desktopHudPrefs?.dock || 'bottom';
+  const preset = pipState?.desktopHudPrefs?.preset || 'standard';
+
+  const handleStepAdjust = (dir) => {
+    if (controlMode === 'ERG') {
+      if (dir > 0) onIncreaseErg?.();
+      else onDecreaseErg?.();
+    } else if (dir > 0) {
+      onIncreaseRes?.();
+    } else {
+      onDecreaseRes?.();
+    }
+  };
+
+  const handleReturnToCockpit = () => {
+    pipState.closeMiniHud();
+  };
+
+  return (
+    <div className="fixed inset-0 z-[110] bg-zinc-950 bg-telemetry-grid text-zinc-200 flex flex-col overflow-hidden select-none">
+      {/* Top 3px Zone Color Bar */}
+      <div className={`w-full h-[3px] ${zoneBarClass} shrink-0 transition-colors duration-300`} />
+
+      {/* Live Toast Overlay (Zwift Click / OBC / ERG Bias / Interval Skip) */}
+      {shiftToast && (
+        <div
+          key={shiftToast.id}
+          className={`absolute top-2.5 left-1/2 -translate-x-1/2 z-40 pointer-events-none px-3 py-1 rounded-lg border shadow-2xl flex items-center gap-2 font-mono animate-in fade-in zoom-in-95 ${
+            shiftToast.tone === 'emerald'
+              ? 'bg-zinc-950/95 border-volt-400/60 text-volt-300'
+              : shiftToast.tone === 'amber'
+              ? 'bg-zinc-950/95 border-amber-400/60 text-amber-200'
+              : shiftToast.tone === 'cyan'
+              ? 'bg-zinc-950/95 border-sky-400/60 text-sky-200'
+              : 'bg-zinc-950/95 border-volt-400/50 text-zinc-100'
+          }`}
+        >
+          <span className="text-xs font-bold whitespace-nowrap">{shiftToast.text}</span>
+          {shiftToast.subtext && (
+            <span className="text-[10px] opacity-80 border-l border-zinc-700 pl-2 whitespace-nowrap">
+              {shiftToast.subtext}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* ROW 1: TrainerRoad-style Telemetry + Full Workout Controls */}
+      <div
+        className={`flex items-center justify-between gap-2.5 px-3 md:px-4 shrink-0 bg-zinc-950/85 ${
+          isUltraSlim ? 'flex-1 py-1.5' : isTall ? 'py-2.5 border-b border-zinc-800/80' : 'py-1.5 border-b border-zinc-800/80'
+        }`}
+      >
+        {/* LEFT: Power + Target Lock + Interval + HR/Cadence */}
+        <div className="flex items-center gap-3 md:gap-4 min-w-0 flex-1">
+          {/* Live Power + Target */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex items-baseline gap-1">
+              <span
+                className={`${
+                  isTall ? 'text-[46px]' : isUltraSlim ? 'text-[36px]' : 'text-[40px]'
+                } font-display font-bold telemetry-num leading-none tracking-tight ${targetMeta.powerTextClass}`}
+              >
+                {displayPower}
+              </span>
+              <span className="text-xs font-mono font-bold text-zinc-500">W</span>
+            </div>
+
+            <div className="flex flex-col justify-center min-w-[104px] max-w-[140px]">
+              {controlMode === 'ERG' ? (
+                <>
+                  <div className="flex items-center justify-between gap-1.5 text-[10px] font-mono telemetry-num leading-tight">
+                    <span className="text-zinc-400 font-bold truncate">
+                      {tr('CILJ', 'TGT')} {isStepRange ? `${minTargetWatts}-${maxTargetWatts}` : `${activeTargetPower}W`}
+                    </span>
+                    <span
+                      className={`font-bold shrink-0 ${
+                        !isPlaying && displayPower === 0
+                          ? 'text-zinc-500'
+                          : targetMeta.isLocked
+                          ? 'text-volt-400'
+                          : targetMeta.absDelta <= 22
+                          ? 'text-amber-300'
+                          : 'text-rose-400'
+                      }`}
+                    >
+                      {!isPlaying && displayPower === 0
+                        ? 'RDY'
+                        : `${targetMeta.powerDelta > 0 ? '+' : ''}${targetMeta.powerDelta}W`}
+                    </span>
+                  </div>
+                  <div className="relative h-1.5 w-full rounded-full bg-zinc-900 border border-zinc-800 overflow-hidden mt-1">
+                    <div className="absolute inset-y-0 left-[38.5%] right-[38.5%] bg-volt-400/15 border-x border-volt-400/30" />
+                    <div className="absolute inset-y-0 left-1/2 w-px bg-zinc-600 -translate-x-1/2" />
+                    <div
+                      className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2 h-2 rounded-full transition-all duration-300 ${
+                        !isPlaying && displayPower === 0
+                          ? 'bg-zinc-600'
+                          : targetMeta.absDelta <= 8
+                          ? 'bg-volt-400'
+                          : targetMeta.absDelta <= 22
+                          ? 'bg-amber-400'
+                          : 'bg-rose-500'
+                      }`}
+                      style={{ left: `${targetMeta.needlePct}%` }}
+                    />
+                  </div>
+                </>
+              ) : (
+                <div className="text-[11px] font-mono telemetry-num text-sky-300 font-bold leading-tight">
+                  <div>G{virtualGear}/{VIRTUAL_GEAR_MAX}</div>
+                  <div className="text-[10px] text-zinc-400">
+                    {resPhysicsMode === 'SIM'
+                      ? `${simulatedGrade > 0 ? '+' : ''}${simulatedGrade.toFixed(1)}%`
+                      : `RES ${resistanceLevel}%`}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="h-9 w-px bg-zinc-800/90 shrink-0" />
+
+          {/* Interval Timer + Current Step + Next */}
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex flex-col shrink-0">
+              <span className="text-[9px] font-mono font-bold uppercase tracking-widest text-zinc-500 leading-none">
+                {tr('INTERVAL', 'INTERVAL')} {currentStepIndex + 1}/{workoutRecipe?.length || 1}
+              </span>
+              <span
+                className={`${
+                  isTall ? 'text-[32px]' : 'text-[26px]'
+                } font-display font-bold telemetry-num leading-tight ${isPlaying ? 'text-volt-400' : 'text-zinc-400'}`}
+              >
+                {formatClock(stepRemaining)}
+              </span>
+            </div>
+
+            <div className="hidden sm:flex flex-col min-w-0 max-w-[180px] lg:max-w-[240px]">
+              <span className="text-xs font-display font-bold uppercase tracking-wide text-zinc-200 truncate">
+                {stepName}
+              </span>
+              <span className="text-[10px] font-mono text-zinc-400 truncate">
+                {tr('SLJ:', 'NEXT:')} <strong className="text-zinc-200">{nextStepWattsLabel || tr('KRAJ', 'END')}</strong>
+              </span>
+            </div>
+          </div>
+
+          <div className="hidden md:block h-9 w-px bg-zinc-800/90 shrink-0" />
+
+          {/* HR + Cadence + Remaining */}
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="bg-zinc-900/90 border border-zinc-800 rounded-lg px-2.5 py-1 flex items-center gap-1.5 font-mono telemetry-num">
+              <Heart className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+              <span className={`text-sm font-bold ${isHrConnected && displayHR > 0 ? 'text-zinc-100' : 'text-zinc-600'}`}>
+                {displayHR > 0 ? displayHR : '--'}
+              </span>
+              <span className="hidden xl:inline text-[9px] text-zinc-500">BPM</span>
+            </div>
+
+            <div className="bg-zinc-900/90 border border-zinc-800 rounded-lg px-2.5 py-1 flex items-center gap-1.5 font-mono telemetry-num">
+              <Zap className="w-3.5 h-3.5 text-volt-400 shrink-0" />
+              <span className={`text-sm font-bold ${(isPmConnected || isPowerConnected) && displayCadence > 0 ? 'text-zinc-100' : 'text-zinc-600'}`}>
+                {displayCadence > 0 ? displayCadence : '--'}
+              </span>
+              <span className="hidden xl:inline text-[9px] text-zinc-500">RPM</span>
+            </div>
+
+            <div className="hidden lg:flex flex-col items-end font-mono telemetry-num leading-tight pl-1">
+              <span className="text-[10px] text-zinc-500">{formatClock(elapsedTime)}</span>
+              <span className="text-xs font-bold text-zinc-200">-{formatClock(totalRemaining)}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* RIGHT: Transport + ERG/RES + Height Presets + Dock + Exit */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Transport */}
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={onTogglePlayPause}
+              title={isPlaying ? tr('Pauziraj (Space)', 'Pause (Space)') : tr('Pokreni (Space)', 'Start (Space)')}
+              className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all ${
+                isPlaying
+                  ? 'bg-zinc-800 border border-zinc-700 text-volt-400 hover:bg-zinc-700'
+                  : 'bg-volt-400 text-zinc-950 hover:bg-volt-300 shadow-[0_0_12px_rgba(var(--accent-400),0.25)]'
+              }`}
+            >
+              {isPlaying ? <Pause className="w-4 h-4" fill="currentColor" /> : <Play className="w-4 h-4 ml-0.5" fill="currentColor" />}
+            </button>
+
+            {onPreviousInterval && (
+              <button
+                type="button"
+                onClick={onPreviousInterval}
+                title={tr('Prethodni interval', 'Previous interval')}
+                className="w-7 h-8 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 border border-zinc-800 flex items-center justify-center transition-colors"
+              >
+                <Rewind className="w-3.5 h-3.5" fill="currentColor" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onSkip}
+              title={tr('Preskoči interval (S)', 'Skip interval (S)')}
+              className="w-7 h-8 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 border border-zinc-800 flex items-center justify-center transition-colors"
+            >
+              <FastForward className="w-3.5 h-3.5" fill="currentColor" />
+            </button>
+
+            <button
+              type="button"
+              onClick={onExtend}
+              title={tr('Produži trenutni blok za 5 min', 'Extend current block by 5 min')}
+              className="h-8 px-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-volt-300 border border-zinc-800 font-mono text-[11px] font-bold transition-colors"
+            >
+              +5m
+            </button>
+          </div>
+
+          <div className="h-6 w-px bg-zinc-800 shrink-0" />
+
+          {/* Mode + Intensity / Gear */}
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={onToggleMode}
+              title={tr('Prebaci ERG / RES (M)', 'Switch ERG / RES (M)')}
+              className={`h-8 px-2 rounded-lg font-mono text-[11px] font-bold uppercase border transition-colors ${
+                controlMode === 'ERG'
+                  ? 'bg-volt-400/15 text-volt-300 border-volt-400/35'
+                  : 'bg-sky-500/15 text-sky-300 border-sky-500/35'
+              }`}
+            >
+              {controlMode}
+            </button>
+
+            <div className="flex items-center h-8 bg-zinc-900 border border-zinc-800 rounded-lg px-0.5">
+              <button
+                type="button"
+                onClick={() => handleStepAdjust(-1)}
+                title={controlMode === 'ERG' ? tr('Smanji intenzitet (-2%)', 'Decrease intensity (-2%)') : tr('Niža brzina', 'Shift down')}
+                className="p-1 text-zinc-400 hover:text-zinc-100 rounded hover:bg-zinc-800"
+              >
+                <Minus className="w-3.5 h-3.5" />
+              </button>
+              <span className="px-1.5 font-mono text-[11px] font-bold text-zinc-200 telemetry-num min-w-[40px] text-center">
+                {controlMode === 'ERG' ? `${ergIntensity}%` : `G${virtualGear}`}
+              </span>
+              <button
+                type="button"
+                onClick={() => handleStepAdjust(1)}
+                title={controlMode === 'ERG' ? tr('Povećaj intenzitet (+2%)', 'Increase intensity (+2%)') : tr('Viša brzina', 'Shift up')}
+                className="p-1 text-zinc-400 hover:text-zinc-100 rounded hover:bg-zinc-800"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="h-6 w-px bg-zinc-800 shrink-0" />
+
+          {/* Window Height Presets (S / M / L) + Dock Top/Bottom + Return to Cockpit */}
+          <div className="flex items-center gap-1">
+            <div className="hidden sm:flex items-center h-8 bg-zinc-900 border border-zinc-800 rounded-lg p-0.5 font-mono text-[10px] font-bold">
+              {[
+                { id: 'slim', label: 'S', tip: tr('Tanka traka (~1/8 ekrana)', 'Slim bar (~1/8 screen)') },
+                { id: 'standard', label: 'M', tip: tr('Standardna traka (~1/5 ekrana, s grafom)', 'Standard bar (~1/5 screen, with graph)') },
+                { id: 'tall', label: 'L', tip: tr('Viša traka (~1/4 ekrana, veliki graf)', 'Tall bar (~1/4 screen, large graph)') }
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => pipState.setDesktopHudLayout?.({ preset: opt.id })}
+                  title={opt.tip}
+                  className={`px-1.5 h-full rounded transition-colors ${
+                    preset === opt.id
+                      ? 'bg-sky-400 text-zinc-950'
+                      : 'text-zinc-400 hover:text-zinc-100'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => pipState.setDesktopHudLayout?.({ dock: dock === 'bottom' ? 'top' : 'bottom' })}
+              title={
+                dock === 'bottom'
+                  ? tr('Prikvači na vrh ekrana (rub do ruba)', 'Dock to top of screen (edge-to-edge)')
+                  : tr('Prikvači na dno ekrana (rub do ruba)', 'Dock to bottom of screen (edge-to-edge)')
+              }
+              className="w-8 h-8 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-sky-300 border border-zinc-800 flex items-center justify-center transition-colors"
+            >
+              {dock === 'bottom' ? <ArrowUpToLine className="w-3.5 h-3.5" /> : <ArrowDownToLine className="w-3.5 h-3.5" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleReturnToCockpit}
+              title={tr('Povratak u puni ErgVibe Cockpit (P / Esc)', 'Return to full ErgVibe Cockpit (P / Esc)')}
+              className="h-8 px-2.5 rounded-lg bg-zinc-900 hover:bg-volt-400 text-zinc-200 hover:text-zinc-950 border border-zinc-700 hover:border-volt-400 font-mono text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+              <span className="hidden xl:inline">{tr('Cockpit', 'Cockpit')}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* ROW 2: Full-Width Edge-to-Edge Workout Profile Graph (or 4px progress bar in ultra-slim mode) */}
+      {isUltraSlim ? (
+        <div className="relative w-full h-2 bg-zinc-900 overflow-hidden flex items-end shrink-0">
+          {(workoutRecipe || []).map((step, idx) => {
+            const widthPct = totalDuration > 0 ? (step.duration / totalDuration) * 100 : 0;
+            const scaledPower = (step.power || 50) * ((ergIntensity || 100) / 100);
+            const stepZoneCls = getZoneColorForTrainer(scaledPower);
+            return (
+              <div
+                key={idx}
+                style={{ width: `${widthPct}%`, height: '100%' }}
+                className={`${stepZoneCls} ${idx === currentStepIndex ? 'opacity-100' : 'opacity-55'}`}
+              />
+            );
+          })}
+          <div
+            className="absolute inset-y-0 left-0 bg-black/55 pointer-events-none transition-all duration-1000 ease-linear"
+            style={{ width: `${clampedProgress}%` }}
+          />
+          <div
+            className="absolute inset-y-0 w-[2px] bg-volt-400 pointer-events-none transition-all duration-1000 ease-linear"
+            style={{ left: `${clampedProgress}%` }}
+          />
+        </div>
+      ) : (
+        <div className="relative flex-1 min-h-0 w-full bg-zinc-950/95 px-2.5 py-1.5 flex flex-col">
+          <div className="relative flex-1 w-full bg-zinc-900/75 rounded-lg border border-zinc-800/90 overflow-hidden flex items-end">
+            {/* 100% FTP Dashed Reference Line (matches 135% scale -> 74.1% height) */}
+            <div
+              className="absolute left-0 right-0 border-t border-dashed border-zinc-500/40 pointer-events-none z-10"
+              style={{ bottom: `${(100 / 135) * 100}%` }}
+            >
+              <span className="absolute right-1.5 -top-3.5 text-[9px] font-mono font-bold text-zinc-500 bg-zinc-950/75 px-1 rounded">
+                FTP {Math.round(ftp)}W
+              </span>
+            </div>
+
+            {/* Interval Zone Blocks */}
+            {(workoutRecipe || []).map((step, idx) => {
+              const widthPct = totalDuration > 0 ? (step.duration / totalDuration) * 100 : 0;
+              const scaledPct = (step.power || 50) * ((ergIntensity || 100) / 100);
+              const heightPct = Math.min(Math.max((scaledPct / 135) * 100, 14), 100);
+              const stepZoneCls = getZoneColorForTrainer(scaledPct);
+              const isCurr = idx === currentStepIndex;
+              const estWatts = Math.round((scaledPct / 100) * (ftp || 200));
+              return (
+                <div
+                  key={idx}
+                  title={`${idx + 1}. ${step.name || 'Interval'} · ${estWatts}W (${Math.round(scaledPct)}% FTP) · ${formatClock(step.duration)}`}
+                  style={{ width: `${widthPct}%`, height: `${heightPct}%` }}
+                  className={`border-r border-zinc-950/70 transition-opacity ${stepZoneCls} ${
+                    isCurr ? 'opacity-95 ring-1 ring-inset ring-white/25' : 'opacity-65 hover:opacity-85'
+                  }`}
+                />
+              );
+            })}
+
+            {/* Elapsed Dimming Overlay */}
+            <div
+              className="absolute inset-y-0 left-0 bg-black/50 pointer-events-none transition-all duration-1000 ease-linear z-10"
+              style={{ width: `${clampedProgress}%` }}
+            />
+
+            {/* Live Playhead */}
+            <div
+              className="absolute inset-y-0 w-[2px] bg-volt-400 shadow-[0_0_10px_rgba(var(--accent-400),0.95)] pointer-events-none transition-all duration-1000 ease-linear z-20"
+              style={{ left: `${clampedProgress}%` }}
+            >
+              <div className="w-2 h-2 rounded-full bg-volt-400 -ml-[3px] -mt-0.5 shadow-[0_0_8px_rgba(var(--accent-400),1)]" />
+            </div>
+
+            {/* Corner Time Overlays */}
+            <div className="absolute bottom-1 left-2 z-20 pointer-events-none font-mono text-[10px] font-bold text-zinc-300/90 bg-zinc-950/70 px-1.5 py-0.5 rounded telemetry-num">
+              {formatClock(elapsedTime)}
+            </div>
+            <div className="absolute bottom-1 right-2 z-20 pointer-events-none font-mono text-[10px] font-bold text-zinc-300/90 bg-zinc-950/70 px-1.5 py-0.5 rounded telemetry-num">
+              -{formatClock(totalRemaining)}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Completion Overlay */}
+      {isFinished && (
+        <div className="absolute inset-0 z-50 bg-zinc-950/95 backdrop-blur-sm flex items-center justify-between gap-4 px-5 animate-in fade-in">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2 rounded-xl bg-volt-400/15 border border-volt-400/35 text-volt-400 shrink-0">
+              <Award className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[10px] font-mono font-bold uppercase tracking-widest text-volt-400">
+                {tr('SESIJA ZAVRŠENA', 'SESSION COMPLETE')}
+              </div>
+              {summaryStats?.avgPower > 0 && (
+                <div className="text-sm font-mono font-bold text-zinc-100 telemetry-num truncate">
+                  {tr('Avg Snaga:', 'Avg Power:')} {summaryStats.avgPower} W · TSS {summaryStats.tss || 0}
+                </div>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleReturnToCockpit}
+            className="px-4 py-2 rounded-xl bg-volt-400 hover:bg-volt-300 text-zinc-950 font-display font-bold text-xs uppercase tracking-wider shadow-lg flex items-center gap-1.5 shrink-0 transition-all"
+          >
+            {tr('Otvori sažetak', 'View Summary')} <ExternalLink className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function TrainerMiniHudPortal({ pipState, ...hudProps }) {
-  if (!pipState || pipState.pipMode !== 'doc' || !pipState.pipMountNode) {
+  if (!pipState) return null;
+  if (pipState.pipMode === 'desktop') {
+    return <DesktopMinimalHudBar pipState={pipState} {...hudProps} />;
+  }
+  if (pipState.pipMode !== 'doc' || !pipState.pipMountNode) {
     return null;
   }
   return createPortal(<MiniHudView pipState={pipState} {...hudProps} />, pipState.pipMountNode);

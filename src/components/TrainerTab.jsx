@@ -3032,7 +3032,9 @@ export default function TrainerTab({
     nextStepWattsLabel,
     shiftToast,
     showHudToast,
+    ftp: Number(profile?.ftp) || 200,
     onTogglePlayPause: togglePlayPause,
+    onPreviousInterval: handlePreviousInterval,
     onSkip: handleSkip,
     onExtend: handleExtend,
     onToggleMode: toggleMode,
@@ -3357,6 +3359,12 @@ export default function TrainerTab({
         return;
       }
 
+      if (e.code === 'Escape' && miniHud.isDesktopMiniHud) {
+        e.preventDefault();
+        miniHud.closeMiniHud();
+        return;
+      }
+
       if (e.code === 'KeyF' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         toggleFullscreen();
@@ -3400,7 +3408,7 @@ export default function TrainerTab({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [desktopBlePicker.open, fullscreenBleModal, showBleLogModal, showStopPrompt, isFinished, controlMode, handleSkip, togglePlayPause, shiftVirtualGear, toggleFullscreen, miniHud.toggleMiniHud]);
+  }, [desktopBlePicker.open, fullscreenBleModal, showBleLogModal, showStopPrompt, isFinished, controlMode, handleSkip, togglePlayPause, shiftVirtualGear, toggleFullscreen, miniHud.toggleMiniHud, miniHud.isDesktopMiniHud, miniHud.closeMiniHud]);
 
   const hasRecentBleError = useMemo(() => {
     const cutoff = Date.now() - 30 * 60 * 1000;
@@ -4351,7 +4359,9 @@ export default function TrainerTab({
             onClick={miniHud.toggleMiniHud}
             title={
               miniHud.isPipOpen
-                ? tr('Zatvori lebdeći Mini-HUD (tipka P)', 'Close floating Mini-HUD (key P)')
+                ? tr('Zatvori Mini-HUD i vrati puni Cockpit (tipka P / Esc)', 'Close Mini-HUD and return to full Cockpit (key P / Esc)')
+                : isDesktopApp
+                ? tr('Prebaci u rub-do-ruba Mini-HUD traku (uvijek na vrhu iznad browsera, tipka P)', 'Switch to edge-to-edge Mini-HUD bar (always-on-top over browser, key P)')
                 : tr('Otvori lebdeći Mini-HUD preko videa / drugih prozora (tipka P)', 'Open floating Mini-HUD over video / other apps (key P)')
             }
             className={`flex items-center gap-1.5 px-2.5 py-1.5 md:py-2 short:py-1 rounded-lg border font-mono text-[11px] font-bold uppercase tracking-wider transition-all ${
