@@ -1,0 +1,84 @@
+name: Release ErgVibe Desktop (Windows)
+
+on:
+  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag matching desktop/package.json version (e.g. 1.1.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+
+      - name: Build Windows Installer & Portable
+        working-directory: desktop
+        run: npm run build:win
+
+      - name: Determine release version
+        id: meta
+        shell: pwsh
+        run: |
+          $pkg = Get-Content desktop/package.json -Raw | ConvertFrom-Json
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          if (-not $tag) { $tag = $pkg.version }
+          echo "version=$($pkg.version)" >> $env:GITHUB_OUTPUT
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $ver = "${{ steps.meta.outputs.version }}"
+          $setup = "desktop/release/ErgVibe-Setup-$ver.exe"
+          $portable = "desktop/release/ErgVibe-Portable-$ver.exe"
+          if (-not (Test-Path $setup)) { throw "Missing $setup" }
+          if (-not (Test-Path $portable)) { throw "Missing $portable" }
+
+          $notes = @(
+            "## ErgVibe Desktop v$ver (Windows x64)"
+            ""
+            "### What's New / Fixed"
+            "- **Fixed Web Bluetooth crash on sensor connect** (removed unsupported ``WebBluetoothNewPermissionsBackend`` Electron switch)."
+            "- **Native Desktop Auto-BLE** via ``select-bluetooth-device`` matching by hardware BLE MAC address and device name (persistent across restarts, zero picker popups)."
+            "- Synchronous manual BLE scan handoff so clicking any sensor button immediately yields background Auto-BLE."
+            ""
+            "## Download (Windows 10 / 11 x64 — No Admin Rights Required)"
+            "- **Installer (``ErgVibe-Setup-$ver.exe``)** — recommended; installs per-user without admin privileges and creates Desktop & Start Menu shortcuts."
+            "- **Portable (``ErgVibe-Portable-$ver.exe``)** — no installation needed; copy to a USB drive or garage PC and double-click to run."
+            ""
+            "*Windows SmartScreen note: On first launch after downloading from GitHub, Windows may show a SmartScreen prompt because this open-source build does not use a paid code-signing certificate. Click **More info -> Run anyway**.*"
+          ) -join "`n"
+
+          $notesFile = Join-Path $env:RUNNER_TEMP "release-notes.md"
+          Set-Content -Path $notesFile -Value $notes -Encoding utf8
+
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $setup $portable --clobber
+          } else {
+            gh release create $tag $setup $portable --latest --title "ErgVibe Desktop v$ver (Windows x64)" --notes-file $notesFile
+          }
