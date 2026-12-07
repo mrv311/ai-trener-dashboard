@@ -27,6 +27,10 @@ function isFlagUnsupportedError(err) {
   );
 }
 
+export function isErgVibeDesktop() {
+  return typeof window !== 'undefined' && Boolean(window.ergvibeDesktop?.isDesktop);
+}
+
 export function getBleAutoConnectCapabilities() {
   const hasBluetooth = typeof navigator !== 'undefined' && Boolean(navigator.bluetooth);
   const hasGetDevices = hasBluetooth && typeof navigator.bluetooth.getDevices === 'function';
@@ -36,6 +40,7 @@ export function getBleAutoConnectCapabilities() {
     typeof window.BluetoothDevice.prototype?.watchAdvertisements === 'function';
 
   return {
+    isDesktop: isErgVibeDesktop(),
     hasBluetooth,
     hasGetDevices,
     hasWatchAdvertisements,
@@ -45,9 +50,13 @@ export function getBleAutoConnectCapabilities() {
 export function isBleAutoConnectEnabled() {
   if (typeof window === 'undefined') return false;
   try {
-    return window.localStorage.getItem(AUTO_CONNECT_ENABLED_KEY) === '1';
+    const raw = window.localStorage.getItem(AUTO_CONNECT_ENABLED_KEY);
+    if (raw === '1') return true;
+    if (raw === '0') return false;
+    // In ErgVibe Desktop, BLE auto-connect works out-of-the-box without Chrome flags
+    return isErgVibeDesktop();
   } catch {
-    return false;
+    return isErgVibeDesktop();
   }
 }
 

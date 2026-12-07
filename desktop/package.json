@@ -1,0 +1,60 @@
+{
+  "name": "ergvibe-desktop",
+  "productName": "ErgVibe",
+  "version": "7.2.1",
+  "description": "ErgVibe Indoor Cycling Trainer & AI Coach — Desktop Edition",
+  "author": "ErgVibe",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "start:local": "electron . --local",
+    "build:win": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^35.2.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "app.ergvibe.desktop",
+    "productName": "ErgVibe",
+    "directories": {
+      "buildResources": "build",
+      "output": "release"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "offline.html",
+      "build/icon.png",
+      "package.json"
+    ],
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "ErgVibe",
+      "artifactName": "ErgVibe-Setup-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "ErgVibe-Portable-${version}.exe"
+    }
+  }
+}

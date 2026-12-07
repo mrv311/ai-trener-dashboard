@@ -35,3 +35,7 @@ ai-trener-dashboard/
 # Promo video Remotion studio (build artifacts & dependencies)
 promo-video/node_modules/
 promo-video/out/
+
+# Electron desktop app dependencies & build outputs
+desktop/node_modules/
+desktop/release/
