@@ -163,30 +163,30 @@ export default function DesktopDownloadModal({ isOpen, onClose }) {
           <div className="flex items-start gap-2.5">
             <BluetoothConnected className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
             <span>
-              <strong className="text-zinc-100">{tr('Auto-BLE bez Chrome flagova:', 'Auto-BLE without Chrome flags:')}</strong>{' '}
+              <strong className="text-zinc-100">{tr('Automatsko spajanje senzora:', 'Automatic sensor reconnection:')}</strong>{' '}
               {tr(
-                'jednom upari senzore i aplikacija ih automatski spaja u garaži bez ikakvih sistemskih popupova.',
-                'pair your sensors once and the app automatically reconnects them in the garage without popups.'
+                'jednom upari trenažer, power meter, HR i kontrolere i aplikacija ih automatski spaja čim se probude.',
+                'pair your trainer, power meter, HR, and controllers once and the app reconnects them automatically.'
               )}
             </span>
           </div>
           <div className="flex items-start gap-2.5">
             <Maximize2 className="w-4 h-4 text-volt-400 shrink-0 mt-0.5" />
             <span>
-              <strong className="text-zinc-100">{tr('BLE skener unutar TV Fullscreena:', 'BLE scanner inside TV Fullscreen:')}</strong>{' '}
+              <strong className="text-zinc-100">{tr('Minimalni Mini-HUD preko ekrana:', 'Edge-to-edge Mini-HUD mode:')}</strong>{' '}
               {tr(
-                'spajaj trenažer, PowerMeter, HR i kontrolere izravno u punom zaslonu.',
-                'pair your trainer, PowerMeter, HR, and controllers directly inside fullscreen.'
+                'prebaci trening u tanku traku uz rub ekrana iznad preglednika, YouTubea ili Netflixa.',
+                'dock your workout as a resizable always-on-top bar while watching browser, YouTube, or Netflix.'
               )}
             </span>
           </div>
           <div className="flex items-start gap-2.5">
             <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
             <span>
-              <strong className="text-zinc-100">{tr('Bez gašenja ekrana i uvijek ažurna:', 'No screen sleep & always up to date:')}</strong>{' '}
+              <strong className="text-zinc-100">{tr('Namijenjeno za trening bez prekida:', 'Built for uninterrupted workouts:')}</strong>{' '}
               {tr(
-                'sprječava uspavljivanje računala tijekom vožnje i automatski koristi najnoviju web verziju.',
-                'prevents display sleep during workouts and stays automatically synced with the latest web release.'
+                'sprječava gašenje ekrana tijekom vožnje, radi bez admin prava i uvijek ostaje ažurna.',
+                'prevents display sleep during rides, requires no admin rights, and stays automatically up to date.'
               )}
             </span>
           </div>

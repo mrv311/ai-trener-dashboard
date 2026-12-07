@@ -892,25 +892,6 @@ export default function App() {
             </button>
           )}
 
-          {!isDesktopApp && (
-            <button
-              type="button"
-              onClick={() => setShowDesktopModal(true)}
-              title={tr('Preuzmi ErgVibe Desktop aplikaciju za Windows (Auto-BLE bez Chrome flagova)', 'Download ErgVibe Desktop App for Windows (Auto-BLE without Chrome flags)')}
-              className="w-full flex items-center justify-center md:justify-start px-0 md:px-3 py-2 short:py-1.5 rounded-lg transition-all text-sky-300 bg-sky-500/10 hover:bg-sky-500/15 border border-sky-500/25 hover:border-sky-400/45"
-            >
-              <Download className="w-4 h-4 shrink-0 text-sky-400" />
-              {!isSidebarCollapsed && (
-                <span className="ml-2.5 text-xs font-semibold flex-1 text-left flex items-center justify-between">
-                  <span>{tr('Desktop App', 'Desktop App')}</span>
-                  <span className="font-mono text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-400/30">
-                    WIN
-                  </span>
-                </span>
-              )}
-            </button>
-          )}
-
           <button
             onClick={() => handleTabChange('connections')}
             title={tr('API Veze & Integracije', 'API Connections & Integrations')}
@@ -964,6 +945,21 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {!isDesktopApp && (
+              <button
+                type="button"
+                onClick={() => setShowDesktopModal(true)}
+                title={tr('Preuzmi ErgVibe Desktop aplikaciju za Windows', 'Download ErgVibe Desktop App for Windows')}
+                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition-all bg-sky-500/12 hover:bg-sky-500/20 text-sky-300 border border-sky-400/35 hover:border-sky-300/60 shadow-hardware"
+              >
+                <Download className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <span className="hidden sm:inline">{tr('Desktop App', 'Desktop App')}</span>
+                <span className="hidden md:inline font-mono text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-sky-400/15 text-sky-200 border border-sky-400/30">
+                  WIN
+                </span>
+              </button>
+            )}
+
             {/* Brzi telemetrijski čip na većim ekranima */}
             <div
               onClick={() => handleTabChange('profile')}

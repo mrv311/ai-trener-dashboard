@@ -32,6 +32,11 @@ export function detectInitialLanguage() {
     if (saved) return saved;
   } catch (_) {}
 
+  // 2b. ErgVibe Desktop pri prvoj instalaciji otvara se primarno na engleskom
+  if (window.ergvibeDesktop?.isDesktop) {
+    return 'en';
+  }
+
   // 3. Automatska detekcija jezika preglednika (regija -> HR, ostatak svijeta -> EN)
   try {
     const navLangs =

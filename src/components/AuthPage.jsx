@@ -174,7 +174,7 @@ export default function AuthPage({ onGuestLogin, authNotice, onClearNotice, onOp
                       {tr('Preuzmi ErgVibe Desktop (Windows)', 'Download ErgVibe Desktop (Windows)')}
                     </div>
                     <div className="text-[11px] text-zinc-400 truncate">
-                      {tr('Auto-BLE bez Chrome flagova · Installer & Portable', 'Auto-BLE without Chrome flags · Installer & Portable')}
+                      {tr('Mini-HUD · Auto-BLE · Installer & Portable', 'Mini-HUD · Auto-BLE · Installer & Portable')}
                     </div>
                   </div>
                 </div>

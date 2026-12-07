@@ -3891,8 +3891,8 @@ export default function TrainerTab({
                       <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                       <span>
                         {tr(
-                          'ErgVibe Desktop — Auto-BLE radi nativno bez Chrome flagova i bez izlaska iz punog zaslona.',
-                          'ErgVibe Desktop — Auto-BLE works natively without Chrome flags and inside fullscreen.'
+                          'ErgVibe Desktop — automatsko spajanje poznatih senzora je aktivno.',
+                          'ErgVibe Desktop — automatic reconnection for known sensors is active.'
                         )}
                       </span>
                     </div>
