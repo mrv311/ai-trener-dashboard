@@ -2757,6 +2757,63 @@ export default function TrainerTab({
     };
   }, []);
 
+  const [isBrowserFs, setIsBrowserFs] = useState(() => isBrowserFullscreenActive());
+  const [isCockpitMode, setIsCockpitMode] = useState(false);
+  const isFullscreen = isBrowserFs || isCockpitMode;
+
+  const miniHudProps = {
+    isPlaying,
+    isFinished,
+    summaryStats,
+    displayPower,
+    displayHR,
+    displayCadence,
+    isHrConnected,
+    isPmConnected,
+    isPowerConnected,
+    controlMode,
+    ergIntensity,
+    virtualGear,
+    resistanceLevel,
+    simulatedGrade,
+    resPhysicsMode,
+    currentStep,
+    currentStepIndex,
+    workoutRecipe,
+    stepName: displayStepName(currentStep?.name),
+    stepRemaining,
+    elapsedTime,
+    totalDuration,
+    progressPercent,
+    isStepRange,
+    minTargetWatts,
+    maxTargetWatts,
+    activeTargetPower,
+    nextStepWattsLabel,
+    shiftToast,
+    showHudToast,
+    onTogglePlayPause: togglePlayPause,
+    onSkip: handleSkip,
+    onExtend: handleExtend,
+    onToggleMode: toggleMode,
+    onIncreaseErg: () => {
+      playShiftSound('up');
+      increaseErg();
+    },
+    onDecreaseErg: () => {
+      playShiftSound('down');
+      decreaseErg();
+    },
+    onIncreaseRes: increaseRes,
+    onDecreaseRes: decreaseRes
+  };
+
+  const miniHud = useTrainerMiniHud(miniHudProps);
+
+  useEffect(() => {
+    closeMiniHudRef.current = miniHud.closeMiniHud;
+  }, [miniHud.closeMiniHud]);
+
   // --- OPENBIKECONTROL POVEZIVANJE AKCIJA ---
   const obcActionRef = useRef({
     controlMode,
@@ -2954,63 +3011,6 @@ export default function TrainerTab({
       clearObcHoldTimers();
     };
   }, []);
-
-  const [isBrowserFs, setIsBrowserFs] = useState(() => isBrowserFullscreenActive());
-  const [isCockpitMode, setIsCockpitMode] = useState(false);
-  const isFullscreen = isBrowserFs || isCockpitMode;
-
-  const miniHudProps = {
-    isPlaying,
-    isFinished,
-    summaryStats,
-    displayPower,
-    displayHR,
-    displayCadence,
-    isHrConnected,
-    isPmConnected,
-    isPowerConnected,
-    controlMode,
-    ergIntensity,
-    virtualGear,
-    resistanceLevel,
-    simulatedGrade,
-    resPhysicsMode,
-    currentStep,
-    currentStepIndex,
-    workoutRecipe,
-    stepName: displayStepName(currentStep?.name),
-    stepRemaining,
-    elapsedTime,
-    totalDuration,
-    progressPercent,
-    isStepRange,
-    minTargetWatts,
-    maxTargetWatts,
-    activeTargetPower,
-    nextStepWattsLabel,
-    shiftToast,
-    showHudToast,
-    onTogglePlayPause: togglePlayPause,
-    onSkip: handleSkip,
-    onExtend: handleExtend,
-    onToggleMode: toggleMode,
-    onIncreaseErg: () => {
-      playShiftSound('up');
-      increaseErg();
-    },
-    onDecreaseErg: () => {
-      playShiftSound('down');
-      decreaseErg();
-    },
-    onIncreaseRes: increaseRes,
-    onDecreaseRes: decreaseRes
-  };
-
-  const miniHud = useTrainerMiniHud(miniHudProps);
-
-  useEffect(() => {
-    closeMiniHudRef.current = miniHud.closeMiniHud;
-  }, [miniHud.closeMiniHud]);
 
   useEffect(() => {
     if (onFullscreenChange) onFullscreenChange(isFullscreen);
