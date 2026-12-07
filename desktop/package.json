@@ -1,7 +1,7 @@
 {
   "name": "ergvibe-desktop",
   "productName": "ErgVibe",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "ErgVibe Indoor Cycling Trainer & AI Coach — Desktop Edition",
   "author": "ErgVibe",
   "main": "main.js",

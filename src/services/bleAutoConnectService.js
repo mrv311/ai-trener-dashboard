@@ -1,13 +1,34 @@
-// Opt-in Web Bluetooth Auto-Connect service for remembered garage sensors.
-// Uses navigator.bluetooth.getDevices() + device.watchAdvertisements() when available,
-// connecting matched devices strictly sequentially so Windows BLE adapters stay stable.
-// Default is OFF so general users never see Chrome flag prompts or unexpected background scans.
+// Opt-in BLE Auto-Connect service for remembered garage sensors.
+// - In ErgVibe Desktop (Electron): uses native silent select-bluetooth-device matching
+//   by hardware MAC address / name (persistent across restarts, zero Chrome flags, zero crashes).
+// - In Web browsers (Chrome / Edge): uses navigator.bluetooth.getDevices() + device.watchAdvertisements()
+//   which requires chrome://flags/#enable-web-bluetooth-new-permissions-backend (or edge://flags/...).
+// Connects matched devices strictly sequentially so Windows BLE adapters stay stable.
+// Default is OFF on web so general users never see Chrome flag prompts or unexpected background scans.
 
-export const BLE_AUTO_CONNECT_FLAG_URL = 'chrome://flags/#enable-experimental-web-platform-features';
+export const BLE_AUTO_CONNECT_FLAG_URL = 'chrome://flags/#enable-web-bluetooth-new-permissions-backend';
+export const BLE_AUTO_CONNECT_EDGE_FLAG_URL = 'edge://flags/#enable-web-bluetooth-new-permissions-backend';
 export const BLE_SENSOR_ROLES = ['trainer', 'pm', 'hr', 'click', 'obc'];
 
 const AUTO_CONNECT_ENABLED_KEY = 'ergvibe_ble_auto_connect_enabled_v1';
 const KNOWN_DEVICES_STORAGE_KEY = 'ergvibe_ble_known_devices_v1';
+
+// Union of all GATT services needed across Trainer, PowerMeter, HR, Zwift Click, and OpenBikeControl
+// for ErgVibe Desktop's silent select-bluetooth-device auto-connect scan.
+const ALL_DESKTOP_BLE_OPTIONAL_SERVICES = [
+  '00001826-0000-1000-8000-00805f9b34fb', // FTMS
+  'cycling_power',
+  '00001818-0000-1000-8000-00805f9b34fb', // Cycling Power
+  '49535343-fe7d-4ae5-8fa9-9fafd205e455', // Favero Assioma proprietary
+  'heart_rate',
+  '0000180d-0000-1000-8000-00805f9b34fb', // Heart Rate
+  'battery_service',
+  '0000180f-0000-1000-8000-00805f9b34fb', // Battery
+  'device_information',
+  '00000001-19ca-4651-86e5-fa29dcdd09d1', // Zwift Legacy
+  '0000fc82-0000-1000-8000-00805f9b34fb', // Zwift Modern
+  'd273f680-d548-419d-b9d1-fa0472345229', // OpenBikeControl
+];
 
 const VALID_ROLES = new Set(BLE_SENSOR_ROLES);
 
@@ -31,6 +52,23 @@ export function isErgVibeDesktop() {
   return typeof window !== 'undefined' && Boolean(window.ergvibeDesktop?.isDesktop);
 }
 
+export function hasNativeDesktopAutoBle() {
+  return (
+    isErgVibeDesktop() &&
+    typeof window.ergvibeDesktop?.armAutoBle === 'function' &&
+    typeof window.ergvibeDesktop?.cancelAutoBle === 'function' &&
+    typeof window.ergvibeDesktop?.consumeAutoBleMatch === 'function' &&
+    typeof window.ergvibeDesktop?.runWithUserGesture === 'function'
+  );
+}
+
+export function getBrowserBleFlagUrl() {
+  if (typeof navigator !== 'undefined' && /Edg\//i.test(navigator.userAgent || '')) {
+    return BLE_AUTO_CONNECT_EDGE_FLAG_URL;
+  }
+  return BLE_AUTO_CONNECT_FLAG_URL;
+}
+
 export function getBleAutoConnectCapabilities() {
   const hasBluetooth = typeof navigator !== 'undefined' && Boolean(navigator.bluetooth);
   const hasGetDevices = hasBluetooth && typeof navigator.bluetooth.getDevices === 'function';
@@ -41,6 +79,7 @@ export function getBleAutoConnectCapabilities() {
 
   return {
     isDesktop: isErgVibeDesktop(),
+    hasNativeDesktopAutoBle: hasNativeDesktopAutoBle(),
     hasBluetooth,
     hasGetDevices,
     hasWatchAdvertisements,
@@ -82,10 +121,11 @@ export function getKnownBleDevices() {
     const sanitized = {};
     for (const role of BLE_SENSOR_ROLES) {
       const entry = parsed[role];
-      if (entry && typeof entry === 'object' && (entry.id || entry.name)) {
+      if (entry && typeof entry === 'object' && (entry.id || entry.name || entry.desktopAddress)) {
         sanitized[role] = {
           id: typeof entry.id === 'string' ? entry.id : '',
           name: typeof entry.name === 'string' ? entry.name : '',
+          desktopAddress: typeof entry.desktopAddress === 'string' ? entry.desktopAddress : '',
           updatedAt: Number(entry.updatedAt) || 0,
         };
       }
@@ -105,16 +145,33 @@ function saveKnownBleDevices(map) {
   }
 }
 
-export function rememberKnownBleDevice(role, device, fallbackName = '') {
+export function rememberKnownBleDevice(role, device, fallbackName = '', extra = {}) {
   if (!VALID_ROLES.has(role) || !device) return getKnownBleDevices();
   const id = typeof device.id === 'string' ? device.id : '';
-  const name = (typeof device.name === 'string' && device.name.trim()) ? device.name.trim() : String(fallbackName || '').trim();
-  if (!id && !name) return getKnownBleDevices();
+  const name =
+    typeof device.name === 'string' && device.name.trim()
+      ? device.name.trim()
+      : String(fallbackName || '').trim();
+  const explicitAddr =
+    typeof extra?.desktopAddress === 'string' && extra.desktopAddress.trim()
+      ? extra.desktopAddress.trim()
+      : '';
+
+  if (!id && !name && !explicitAddr) return getKnownBleDevices();
 
   const current = getKnownBleDevices();
+  const prev = current[role];
+  const preservedAddr =
+    !explicitAddr &&
+    prev?.desktopAddress &&
+    ((id && prev.id === id) || (name && prev.name && prev.name.trim().toLowerCase() === name.toLowerCase()))
+      ? prev.desktopAddress
+      : '';
+
   current[role] = {
     id,
     name,
+    desktopAddress: explicitAddr || preservedAddr,
     updatedAt: Date.now(),
   };
   saveKnownBleDevices(current);
@@ -163,6 +220,7 @@ export function startBleAutoConnectSession({
     connectingRole: null,
     connectedRoles: [],
     failedRoles: [],
+    permittedCount: 0,
     flagNeeded: false,
     reason: null,
   };
@@ -211,13 +269,219 @@ export function startBleAutoConnectSession({
       // Ignore
     }
     cleanupAllWatchers();
+    if (hasNativeDesktopAutoBle()) {
+      try {
+        window.__ergvibeRunWithGesture = null;
+        window.ergvibeDesktop.cancelAutoBle?.().catch?.(() => {});
+      } catch {
+        // Ignore
+      }
+    }
     state.active = false;
     state.connectingRole = null;
+    state.waitingRoles = [];
     state.phase = state.connectedRoles.length > 0 ? 'done' : 'idle';
     state.reason = reason;
     emitStatus();
   };
 
+  // --- ENGINE A: ERGVIBE DESKTOP NATIVE AUTO-BLE (Electron select-bluetooth-device) ---
+  const runDesktopAutoConnect = async (targetRoles, known) => {
+    if (!hasNativeDesktopAutoBle()) {
+      if (typeof onLog === 'function') {
+        onLog(
+          'warn',
+          'SYS',
+          'Instaliraj novu ErgVibe Desktop verziju (v1.1.1+) za stabilno automatsko BLE spajanje bez rušenja.'
+        );
+      }
+      state.active = false;
+      state.phase = 'idle';
+      state.reason = 'desktop_update_needed';
+      emitStatus();
+      return;
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.bluetooth) {
+      state.active = false;
+      state.phase = 'idle';
+      state.reason = 'unsupported_browser';
+      emitStatus();
+      return;
+    }
+
+    let remaining = targetRoles
+      .map((role) => ({
+        role,
+        address: known[role]?.desktopAddress || '',
+        name: known[role]?.name || '',
+      }))
+      .filter((t) => Boolean(t.address || t.name));
+
+    if (remaining.length === 0) {
+      state.active = false;
+      state.phase = 'idle';
+      state.reason = 'nothing_to_connect';
+      emitStatus();
+      return;
+    }
+
+    state.active = true;
+    state.phase = 'watching';
+    state.matchedRoles = remaining.map((t) => t.role);
+    state.waitingRoles = remaining.map((t) => t.role);
+    emitStatus();
+
+    if (typeof onLog === 'function') {
+      onLog(
+        'info',
+        'SYS',
+        `Desktop Auto-BLE aktivan za ${remaining.length} poznatih uređaja`,
+        remaining.map((t) => `${t.role}:${t.name || t.address}`).join(', ')
+      );
+    }
+
+    timeoutId = setTimeout(() => {
+      if (!stopped) {
+        if (typeof onLog === 'function' && state.waitingRoles.length > 0) {
+          onLog(
+            'info',
+            'SYS',
+            'Desktop Auto-BLE prozor čekanja istekao (neprobuđeni senzori ostaju na ručnom gumbu)',
+            state.waitingRoles.join(', ')
+          );
+        }
+        stop('timeout');
+      }
+    }, timeoutMs);
+
+    try {
+      while (remaining.length > 0 && !stopped && !masterAbort.signal.aborted) {
+        // Filter out roles that were already connected manually or skipped
+        remaining = remaining.filter(
+          (t) =>
+            !skippedRoles.has(t.role) &&
+            !(typeof isRoleConnected === 'function' && isRoleConnected(t.role))
+        );
+        state.waitingRoles = remaining.map((t) => t.role);
+        if (remaining.length === 0) break;
+
+        state.phase = 'watching';
+        emitStatus();
+
+        // Yield politely if user is actively using a manual BLE picker
+        let waitedForManual = 0;
+        while (typeof isManualBusy === 'function' && isManualBusy() && !stopped && waitedForManual < 15000) {
+          await sleepMs(450);
+          waitedForManual += 450;
+        }
+        if (stopped || masterAbort.signal.aborted) break;
+
+        const armed = await window.ergvibeDesktop.armAutoBle(remaining);
+        if (!armed || stopped || masterAbort.signal.aborted) break;
+
+        let reqPromise = null;
+        let reqSyncError = null;
+        window.__ergvibeRunWithGesture = () => {
+          try {
+            reqPromise = navigator.bluetooth.requestDevice({
+              acceptAllDevices: true,
+              optionalServices: ALL_DESKTOP_BLE_OPTIONAL_SERVICES,
+            });
+          } catch (e) {
+            reqSyncError = e;
+          }
+        };
+
+        const gestureOk = await window.ergvibeDesktop.runWithUserGesture();
+        window.__ergvibeRunWithGesture = null;
+
+        if (stopped || masterAbort.signal.aborted) {
+          await window.ergvibeDesktop.cancelAutoBle().catch(() => {});
+          break;
+        }
+
+        if (!gestureOk || reqSyncError || !reqPromise) {
+          await window.ergvibeDesktop.cancelAutoBle().catch(() => {});
+          if (typeof onLog === 'function') {
+            onLog('warn', 'SYS', 'Desktop Auto-BLE nije uspio pokrenuti skeniranje', reqSyncError);
+          }
+          state.reason = 'scan_failed';
+          break;
+        }
+
+        let device = null;
+        try {
+          device = await reqPromise;
+        } catch (err) {
+          if (stopped || masterAbort.signal.aborted) break;
+          if (typeof onLog === 'function') {
+            onLog('info', 'SYS', 'Desktop Auto-BLE skeniranje završeno bez odabira', err);
+          }
+          state.reason = 'scan_cancelled';
+          break;
+        }
+
+        if (stopped || masterAbort.signal.aborted) break;
+
+        const match = await window.ergvibeDesktop.consumeAutoBleMatch().catch(() => null);
+        let matchedTarget = match?.role ? remaining.find((t) => t.role === match.role) : null;
+        if (!matchedTarget && device?.name) {
+          const normName = device.name.trim().toLowerCase();
+          matchedTarget = remaining.find((t) => t.name && t.name.trim().toLowerCase() === normName) || null;
+        }
+        if (!matchedTarget) {
+          // Unexpected unmatched device — avoid infinite retry
+          break;
+        }
+
+        const role = matchedTarget.role;
+        remaining = remaining.filter((t) => t.role !== role);
+        state.waitingRoles = remaining.map((t) => t.role);
+        state.connectingRole = role;
+        state.phase = 'connecting';
+        emitStatus();
+
+        try {
+          await attachRoleDevice(role, device, { desktopAddress: match?.deviceId || matchedTarget.address || '' });
+          if (!state.connectedRoles.includes(role)) {
+            state.connectedRoles.push(role);
+          }
+          if (typeof onLog === 'function') {
+            onLog('ok', role, `Desktop Auto-BLE spojen: ${device.name || role}`);
+          }
+        } catch (err) {
+          if (!state.failedRoles.includes(role)) {
+            state.failedRoles.push(role);
+          }
+          if (typeof onLog === 'function') {
+            onLog('warn', role, `Desktop Auto-BLE spajanje nije uspjelo (ostaje ručni gumb)`, err);
+          }
+        } finally {
+          state.connectingRole = null;
+          state.phase = remaining.length > 0 && !stopped ? 'watching' : 'done';
+          emitStatus();
+        }
+
+        if (remaining.length > 0 && !stopped && !masterAbort.signal.aborted) {
+          await sleepMs(settleDelayMs);
+        }
+      }
+    } finally {
+      window.__ergvibeRunWithGesture = null;
+      if (!stopped) {
+        cleanupAllWatchers();
+        state.active = false;
+        state.connectingRole = null;
+        state.waitingRoles = [];
+        state.phase = state.connectedRoles.length > 0 ? 'done' : 'idle';
+        if (!state.reason) state.reason = 'completed';
+        emitStatus();
+      }
+    }
+  };
+
+  // --- ENGINE B: WEB BROWSER AUTO-BLE (Chrome / Edge getDevices + watchAdvertisements) ---
   const queue = [];
   const enqueuedOrSettled = new Set();
   let processingQueue = false;
@@ -258,7 +522,7 @@ export function startBleAutoConnectSession({
         emitStatus();
 
         try {
-          await attachRoleDevice(role, device);
+          await attachRoleDevice(role, device, {});
           if (!state.connectedRoles.includes(role)) {
             state.connectedRoles.push(role);
           }
@@ -271,7 +535,7 @@ export function startBleAutoConnectSession({
           }
           if (typeof onLog === 'function') {
             if (directFallback) {
-              onLog('info', role, `Auto-BLE preskočen (uređaj nije u dometu ili nedostaje Chrome flag)`, err);
+              onLog('info', role, `Auto-BLE preskočen (uređaj nije u dometu ili nedostaje Chrome/Edge flag)`, err);
             } else {
               onLog('warn', role, `Auto-BLE spajanje nije uspjelo (ostaje ručni gumb)`, err);
             }
@@ -311,16 +575,6 @@ export function startBleAutoConnectSession({
 
   // Kick off async discovery & watching
   (async () => {
-    const caps = getBleAutoConnectCapabilities();
-    if (!caps.hasGetDevices) {
-      state.active = false;
-      state.phase = 'idle';
-      state.flagNeeded = true;
-      state.reason = 'unsupported_browser';
-      emitStatus();
-      return;
-    }
-
     const known = getKnownBleDevices();
     const targetRoles = BLE_SENSOR_ROLES.filter(
       (role) =>
@@ -333,6 +587,29 @@ export function startBleAutoConnectSession({
       state.active = false;
       state.phase = 'idle';
       state.reason = 'nothing_to_connect';
+      emitStatus();
+      return;
+    }
+
+    // ErgVibe Desktop uses native Electron select-bluetooth-device matching (never WebBluetoothNewPermissionsBackend)
+    if (isErgVibeDesktop()) {
+      await runDesktopAutoConnect(targetRoles, known);
+      return;
+    }
+
+    const caps = getBleAutoConnectCapabilities();
+    if (!caps.hasGetDevices) {
+      if (typeof onLog === 'function') {
+        onLog(
+          'warn',
+          'SYS',
+          `Auto-BLE: navigator.bluetooth.getDevices() nije dostupan — uključi ${getBrowserBleFlagUrl()} i restartaj preglednik.`
+        );
+      }
+      state.active = false;
+      state.phase = 'idle';
+      state.flagNeeded = true;
+      state.reason = 'unsupported_browser';
       emitStatus();
       return;
     }
@@ -354,17 +631,47 @@ export function startBleAutoConnectSession({
 
     if (stopped || masterAbort.signal.aborted) return;
 
+    state.permittedCount = Array.isArray(permittedDevices) ? permittedDevices.length : 0;
+
+    if (state.permittedCount === 0) {
+      if (typeof onLog === 'function') {
+        onLog(
+          'warn',
+          'SYS',
+          `Auto-BLE: preglednik je vratio 0 zapamćenih BLE dozvola — uključi ${getBrowserBleFlagUrl()}, restartaj preglednik i jednom ručno upari senzore.`
+        );
+      }
+      state.active = false;
+      state.phase = 'idle';
+      state.flagNeeded = true;
+      state.reason = 'no_permitted_devices';
+      emitStatus();
+      return;
+    }
+
     const usedDeviceIds = new Set();
     const matched = [];
 
     for (const role of targetRoles) {
       const saved = known[role];
+      const savedNameTrimmed = (saved.name || '').trim();
+      const savedNameLower = savedNameTrimmed.toLowerCase();
       let found = null;
       if (saved.id) {
         found = permittedDevices.find((d) => d.id === saved.id && !usedDeviceIds.has(d.id));
       }
-      if (!found && saved.name) {
-        found = permittedDevices.find((d) => d.name && d.name === saved.name && !usedDeviceIds.has(d.id));
+      if (!found && savedNameTrimmed) {
+        found = permittedDevices.find(
+          (d) => typeof d.name === 'string' && d.name.trim() === savedNameTrimmed && !usedDeviceIds.has(d.id)
+        );
+      }
+      if (!found && savedNameLower) {
+        found = permittedDevices.find(
+          (d) =>
+            typeof d.name === 'string' &&
+            d.name.trim().toLowerCase() === savedNameLower &&
+            !usedDeviceIds.has(d.id)
+        );
       }
       if (found) {
         usedDeviceIds.add(found.id);
@@ -373,6 +680,16 @@ export function startBleAutoConnectSession({
     }
 
     if (matched.length === 0) {
+      if (typeof onLog === 'function') {
+        const permList = permittedDevices.map((d) => d.name || d.id).join(', ');
+        const knownList = targetRoles.map((r) => `${r}:${known[r].name || known[r].id}`).join(', ');
+        onLog(
+          'warn',
+          'SYS',
+          'Auto-BLE: nema podudaranja između zapamćenih senzora i dozvola preglednika (ponovno upari senzore jednom ručno)',
+          `Browser=[${permList}] vs ErgVibe=[${knownList}]`
+        );
+      }
       state.active = false;
       state.phase = 'idle';
       state.reason = 'no_permitted_match';
@@ -397,7 +714,12 @@ export function startBleAutoConnectSession({
     timeoutId = setTimeout(() => {
       if (!stopped) {
         if (typeof onLog === 'function' && state.waitingRoles.length > 0) {
-          onLog('info', 'SYS', 'Auto-BLE prozor čekanja istekao (neprobuđeni senzori ostaju na ručnom gumbu)', state.waitingRoles.join(', '));
+          onLog(
+            'info',
+            'SYS',
+            'Auto-BLE prozor čekanja istekao (neprobuđeni senzori ostaju na ručnom gumbu)',
+            state.waitingRoles.join(', ')
+          );
         }
         stop('timeout');
       }
@@ -429,6 +751,10 @@ export function startBleAutoConnectSession({
         } catch (err) {
           stopRoleWatcher(role);
           if (err?.name === 'AbortError' || stopped) continue;
+
+          if (typeof onLog === 'function') {
+            onLog('info', role, 'watchAdvertisements nije uspio — pokušavam direktni GATT spoj', err);
+          }
 
           if (isFlagUnsupportedError(err)) {
             state.flagNeeded = true;

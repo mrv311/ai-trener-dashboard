@@ -40,8 +40,8 @@ import {
   OBC_HAPTIC_PATTERN
 } from '../services/openBikeControlService';
 import {
-  BLE_AUTO_CONNECT_FLAG_URL,
   BLE_SENSOR_ROLES,
+  getBrowserBleFlagUrl,
   isErgVibeDesktop,
   getBleAutoConnectCapabilities,
   isBleAutoConnectEnabled,
@@ -382,20 +382,41 @@ export default function TrainerTab({
     connectingRole: null,
     connectedRoles: [],
     failedRoles: [],
+    permittedCount: 0,
     flagNeeded: false,
     reason: null
   });
   const [bleFlagCopied, setBleFlagCopied] = useState(false);
   const autoBleSessionRef = useRef(null);
   const manualDisconnectedRolesRef = useRef(new Set());
+  const desktopSelectedBleRef = useRef(null); // { role, address, name } captured from Desktop picker
   const autoBleCaps = useMemo(() => getBleAutoConnectCapabilities(), []);
   const isDesktopApp = useMemo(() => isErgVibeDesktop(), []);
+  const browserBleFlagUrl = useMemo(() => getBrowserBleFlagUrl(), []);
   const [desktopBlePicker, setDesktopBlePicker] = useState({
     open: false,
     role: null,
     devices: [],
     selectingId: null
   });
+
+  const haltAutoBleForManualConnect = useCallback(() => {
+    if (autoBleSessionRef.current) {
+      try {
+        autoBleSessionRef.current.stop('manual_connect');
+      } catch { /* ignore */ }
+      autoBleSessionRef.current = null;
+    }
+  }, []);
+
+  const consumeDesktopSelectedAddress = useCallback((role) => {
+    const picked = desktopSelectedBleRef.current;
+    desktopSelectedBleRef.current = null;
+    if (picked && picked.role === role && typeof picked.address === 'string') {
+      return picked.address;
+    }
+    return '';
+  }, []);
 
   useEffect(() => {
     if (!isDesktopApp || !window.ergvibeDesktop) return undefined;
@@ -1535,7 +1556,9 @@ export default function TrainerTab({
       return;
     }
     try {
+      haltAutoBleForManualConnect();
       if (isDesktopApp) {
+        desktopSelectedBleRef.current = null;
         window.ergvibeDesktop?.prepareBleScan?.();
         setDesktopBlePicker({ open: true, role: 'hr', devices: [], selectingId: null });
       }
@@ -1546,11 +1569,12 @@ export default function TrainerTab({
       logBleEvent('info', 'HR', coreTr('Otvoren Bluetooth izbornik (filter: heart_rate)', 'Opened Bluetooth picker (filter: heart_rate)'));
 
       const device = await reqPromise;
+      const desktopAddress = consumeDesktopSelectedAddress('hr');
       setDesktopBlePicker({ open: false, role: null, devices: [], selectingId: null });
       logBleEvent('info', 'HR', coreTr('Korisnik odabrao uređaj', 'User selected device'), device.name || device.id || coreTr('bez imena', 'unnamed'));
       await setupHRDevice(device);
       manualDisconnectedRolesRef.current.delete('hr');
-      setKnownBleDevices(rememberKnownBleDevice('hr', device, 'Heart Rate'));
+      setKnownBleDevices(rememberKnownBleDevice('hr', device, 'Heart Rate', { desktopAddress }));
       showHudToast(coreTr('Pulsmetar spojen!', 'HR Monitor connected!'), device.name || 'Heart Rate', 'emerald');
       setFullscreenBleModal(prev => (prev ? { ...prev, lastConnectedLabel: device.name || coreTr('Pulsmetar', 'HR Monitor') } : null));
     } catch (err) {
@@ -1598,7 +1622,9 @@ export default function TrainerTab({
       return;
     }
     try {
+      haltAutoBleForManualConnect();
       if (isDesktopApp) {
+        desktopSelectedBleRef.current = null;
         window.ergvibeDesktop?.prepareBleScan?.();
         setDesktopBlePicker({ open: true, role: 'trainer', devices: [], selectingId: null });
       }
@@ -1615,11 +1641,12 @@ export default function TrainerTab({
       logBleEvent('info', 'TRAINER', coreTr('Otvoren Bluetooth izbornik (FTMS + Cycling Power)', 'Opened Bluetooth picker (FTMS + Cycling Power)'));
 
       const device = await reqPromise;
+      const desktopAddress = consumeDesktopSelectedAddress('trainer');
       setDesktopBlePicker({ open: false, role: null, devices: [], selectingId: null });
       logBleEvent('info', 'TRAINER', coreTr('Korisnik odabrao trenažer', 'User selected trainer'), device.name || device.id || coreTr('bez imena', 'unnamed'));
       await setupTrainerDevice(device);
       manualDisconnectedRolesRef.current.delete('trainer');
-      setKnownBleDevices(rememberKnownBleDevice('trainer', device, 'FTMS Trainer'));
+      setKnownBleDevices(rememberKnownBleDevice('trainer', device, 'FTMS Trainer', { desktopAddress }));
       showHudToast(coreTr('Trenažer spojen!', 'Trainer connected!'), device.name || coreTr('FTMS Trenažer', 'FTMS Trainer'), 'emerald');
       setFullscreenBleModal(prev => (prev ? { ...prev, lastConnectedLabel: device.name || coreTr('FTMS Trenažer', 'FTMS Trainer') } : null));
     } catch (err) {
@@ -1672,12 +1699,14 @@ export default function TrainerTab({
       return;
     }
     try {
+      haltAutoBleForManualConnect();
       // VAŽNO: requestDevice MORA biti prvi poziv unutar klika radi očuvanja Chrome User Activation geste!
       const reqOptions = acceptAll === true
         ? { acceptAllDevices: true, optionalServices: PM_OPTIONAL_SERVICES }
         : { filters: PM_DEVICE_FILTERS, optionalServices: PM_OPTIONAL_SERVICES };
 
       if (isDesktopApp) {
+        desktopSelectedBleRef.current = null;
         window.ergvibeDesktop?.prepareBleScan?.();
         setDesktopBlePicker({ open: true, role: 'pm', devices: [], selectingId: null });
       }
@@ -1698,11 +1727,12 @@ export default function TrainerTab({
       );
 
       const device = await reqPromise;
+      const desktopAddress = consumeDesktopSelectedAddress('pm');
       setDesktopBlePicker({ open: false, role: null, devices: [], selectingId: null });
       logBleEvent('info', 'PM', coreTr('Korisnik odabrao PowerMeter u izborniku', 'User selected PowerMeter in picker'), `${device.name || coreTr('(bez imena)', '(unnamed)')} [id=${device.id || '?'}]`);
       await setupPmDevice(device);
       manualDisconnectedRolesRef.current.delete('pm');
-      setKnownBleDevices(rememberKnownBleDevice('pm', device, 'PowerMeter'));
+      setKnownBleDevices(rememberKnownBleDevice('pm', device, 'PowerMeter', { desktopAddress }));
       showHudToast(coreTr('PowerMeter spojen!', 'PowerMeter connected!'), device.name || 'PowerMeter', 'emerald');
       setFullscreenBleModal(prev => (prev ? { ...prev, lastConnectedLabel: device.name || 'PowerMeter' } : null));
     } catch (err) {
@@ -2005,7 +2035,9 @@ export default function TrainerTab({
       return;
     }
     try {
+      haltAutoBleForManualConnect();
       if (isDesktopApp) {
+        desktopSelectedBleRef.current = null;
         window.ergvibeDesktop?.prepareBleScan?.();
         setDesktopBlePicker({ open: true, role: 'click', devices: [], selectingId: null });
       }
@@ -2016,10 +2048,11 @@ export default function TrainerTab({
       logBleEvent('info', 'CLICK', coreTr('Otvoren Bluetooth izbornik za Zwift Click', 'Opened Bluetooth picker for Zwift Click'));
 
       const snap = await connectPromise;
+      const desktopAddress = consumeDesktopSelectedAddress('click');
       setDesktopBlePicker({ open: false, role: null, devices: [], selectingId: null });
       manualDisconnectedRolesRef.current.delete('click');
       if (controller.device) {
-        setKnownBleDevices(rememberKnownBleDevice('click', controller.device, snap?.deviceName || 'Zwift Click'));
+        setKnownBleDevices(rememberKnownBleDevice('click', controller.device, snap?.deviceName || 'Zwift Click', { desktopAddress }));
       }
       logBleEvent('ok', 'CLICK', coreTr('Zwift Click spojen', 'Zwift Click connected'), snap?.deviceName || 'Zwift Click');
       showHudToast(coreTr('Zwift Click spojen!', 'Zwift Click connected!'), coreTr('Spremno za virtualne brzine i ERG kontrolu', 'Ready for virtual shifting & ERG control'), 'emerald');
@@ -2068,7 +2101,9 @@ export default function TrainerTab({
       return;
     }
     try {
+      haltAutoBleForManualConnect();
       if (isDesktopApp) {
+        desktopSelectedBleRef.current = null;
         window.ergvibeDesktop?.prepareBleScan?.();
         setDesktopBlePicker({ open: true, role: 'obc', devices: [], selectingId: null });
       }
@@ -2085,10 +2120,11 @@ export default function TrainerTab({
       );
 
       const snap = await connectPromise;
+      const desktopAddress = consumeDesktopSelectedAddress('obc');
       setDesktopBlePicker({ open: false, role: null, devices: [], selectingId: null });
       manualDisconnectedRolesRef.current.delete('obc');
       if (controller.device) {
-        setKnownBleDevices(rememberKnownBleDevice('obc', controller.device, snap?.deviceName || 'OpenBikeControl'));
+        setKnownBleDevices(rememberKnownBleDevice('obc', controller.device, snap?.deviceName || 'OpenBikeControl', { desktopAddress }));
       }
       logBleEvent('ok', 'OBC', coreTr('OpenBikeControl spojen', 'OpenBikeControl connected'), snap?.deviceName || 'OpenBikeControl');
       showHudToast(coreTr('OpenBikeControl spojen!', 'OpenBikeControl connected!'), snap?.deviceName || 'BLE Controller', 'emerald');
@@ -2146,33 +2182,40 @@ export default function TrainerTab({
   }, []);
 
   const autoBleAttachRef = useRef(null);
-  autoBleAttachRef.current = async (role, device) => {
+  autoBleAttachRef.current = async (role, device, meta = {}) => {
+    const extra = meta?.desktopAddress ? { desktopAddress: meta.desktopAddress } : {};
     bleConnectingRef.current = role;
     setBleConnectingType(role);
     try {
       if (role === 'trainer') {
-        await setupTrainerDevice(device);
-        setKnownBleDevices(rememberKnownBleDevice('trainer', device, 'FTMS Trainer'));
+        try {
+          await setupTrainerDevice(device);
+        } catch (err) {
+          setFtmsStatus('idle');
+          setTrainerDeviceName('');
+          throw err;
+        }
+        setKnownBleDevices(rememberKnownBleDevice('trainer', device, 'FTMS Trainer', extra));
         showHudToast(coreTr('Auto-BLE: Trenažer spojen!', 'Auto-BLE: Trainer connected!'), device.name || coreTr('FTMS Trenažer', 'FTMS Trainer'), 'emerald');
       } else if (role === 'pm') {
         await setupPmDevice(device);
-        setKnownBleDevices(rememberKnownBleDevice('pm', device, 'PowerMeter'));
+        setKnownBleDevices(rememberKnownBleDevice('pm', device, 'PowerMeter', extra));
         showHudToast(coreTr('Auto-BLE: PowerMeter spojen!', 'Auto-BLE: PowerMeter connected!'), device.name || 'PowerMeter', 'emerald');
       } else if (role === 'hr') {
         await setupHRDevice(device);
-        setKnownBleDevices(rememberKnownBleDevice('hr', device, 'Heart Rate'));
+        setKnownBleDevices(rememberKnownBleDevice('hr', device, 'Heart Rate', extra));
         showHudToast(coreTr('Auto-BLE: Pulsmetar spojen!', 'Auto-BLE: HR Monitor connected!'), device.name || 'Heart Rate', 'emerald');
       } else if (role === 'click') {
         const controller = zwiftClickRef.current;
         if (!controller) throw new Error('Zwift Click controller missing');
         await controller.connectDevice(device);
-        setKnownBleDevices(rememberKnownBleDevice('click', device, 'Zwift Click'));
+        setKnownBleDevices(rememberKnownBleDevice('click', device, 'Zwift Click', extra));
         showHudToast(coreTr('Auto-BLE: Zwift Click spojen!', 'Auto-BLE: Zwift Click connected!'), device.name || 'Zwift Click', 'emerald');
       } else if (role === 'obc') {
         const controller = obcRef.current;
         if (!controller) throw new Error('OBC controller missing');
         await controller.connectDevice(device);
-        setKnownBleDevices(rememberKnownBleDevice('obc', device, 'OpenBikeControl'));
+        setKnownBleDevices(rememberKnownBleDevice('obc', device, 'OpenBikeControl', extra));
         showHudToast(coreTr('Auto-BLE: OBC spojen!', 'Auto-BLE: OBC connected!'), device.name || 'OpenBikeControl', 'emerald');
       }
     } finally {
@@ -2192,20 +2235,47 @@ export default function TrainerTab({
     return false;
   }, []);
 
-  const startAutoBleScan = useCallback(({ clearManualSkips = false } = {}) => {
+  const startAutoBleScan = useCallback(({ clearManualSkips = false, userInitiated = false } = {}) => {
     if (clearManualSkips) {
       manualDisconnectedRolesRef.current.clear();
     }
     stopAutoBleScan('restart');
 
+    let notifiedUser = false;
     const tagMap = { trainer: 'TRAINER', pm: 'PM', hr: 'HR', click: 'CLICK', obc: 'OBC', SYS: 'SYS' };
     const session = startBleAutoConnectSession({
       skippedRoles: new Set(manualDisconnectedRolesRef.current),
       isRoleConnected: isBleRoleConnectedLive,
       isManualBusy: () => Boolean(bleConnectingRef.current),
-      attachRoleDevice: (role, device) => autoBleAttachRef.current(role, device),
+      attachRoleDevice: (role, device, meta) => autoBleAttachRef.current(role, device, meta),
       onStatus: (nextStatus) => {
         setAutoBleStatus(nextStatus);
+        if (userInitiated && !notifiedUser && !nextStatus.active) {
+          if (nextStatus.reason === 'unsupported_browser' || nextStatus.reason === 'no_permitted_devices' || nextStatus.reason === 'get_devices_failed') {
+            notifiedUser = true;
+            showHudToast(
+              coreTr('Auto-BLE treba Chrome/Edge flag', 'Auto-BLE needs Chrome/Edge flag'),
+              coreTr('Uključi #enable-web-bluetooth-new-permissions-backend i jednom ručno upari senzore', 'Enable #enable-web-bluetooth-new-permissions-backend and pair sensors once'),
+              'amber'
+            );
+            setShowBleLogModal(true);
+          } else if (nextStatus.reason === 'desktop_update_needed') {
+            notifiedUser = true;
+            showHudToast(
+              coreTr('Potrebna nova ErgVibe Desktop verzija', 'ErgVibe Desktop update required'),
+              coreTr('Preuzmi v1.1.1+ za nativni Auto-BLE bez rušenja', 'Download v1.1.1+ for crash-free native Auto-BLE'),
+              'amber'
+            );
+            setShowBleLogModal(true);
+          } else if (nextStatus.reason === 'no_permitted_match') {
+            notifiedUser = true;
+            showHudToast(
+              coreTr('Auto-BLE: ponovno upari senzore', 'Auto-BLE: re-pair sensors once'),
+              coreTr('Preglednik nema dozvolu za spremljene senzore — spoji ih jednom ručno', 'Browser lacks permission for saved sensors — connect them once manually'),
+              'amber'
+            );
+          }
+        }
       },
       onLog: (level, role, event, detail) => {
         logBleEvent(level, tagMap[role] || 'SYS', event, detail);
@@ -2214,7 +2284,7 @@ export default function TrainerTab({
       settleDelayMs: 650
     });
     autoBleSessionRef.current = session;
-  }, [isBleRoleConnectedLive, stopAutoBleScan]);
+  }, [isBleRoleConnectedLive, showHudToast, stopAutoBleScan]);
 
   const toggleAutoBleEnabled = useCallback(() => {
     setAutoBleEnabled(prev => {
@@ -2237,13 +2307,13 @@ export default function TrainerTab({
 
   const handleCopyBleFlagUrl = useCallback(async () => {
     try {
-      await navigator.clipboard.writeText(BLE_AUTO_CONNECT_FLAG_URL);
+      await navigator.clipboard.writeText(browserBleFlagUrl);
       setBleFlagCopied(true);
       setTimeout(() => setBleFlagCopied(false), 2000);
     } catch {
       // Fallback
     }
-  }, []);
+  }, [browserBleFlagUrl]);
 
   // Pokreni Auto-BLE samo ako ga je korisnik eksplicitno uključio (opt-in za garažu)
   useEffect(() => {
@@ -3684,6 +3754,11 @@ export default function TrainerTab({
                       type="button"
                       disabled={Boolean(desktopBlePicker.selectingId)}
                       onClick={() => {
+                        desktopSelectedBleRef.current = {
+                          role: desktopBlePicker.role || bleConnectingRef.current,
+                          address: dev.deviceId,
+                          name: dev.deviceName || ''
+                        };
                         setDesktopBlePicker((prev) => ({ ...prev, selectingId: dev.deviceId }));
                         window.ergvibeDesktop?.selectBleDevice?.(dev.deviceId);
                       }}
@@ -3767,7 +3842,35 @@ export default function TrainerTab({
                   : r === 'click' ? 'Zwift Click'
                   : 'OBC'
               );
-              const showFlagHint = !isDesktopApp && autoBleEnabled && (autoBleStatus.flagNeeded || !autoBleCaps.hasWatchAdvertisements);
+              const showFlagHint = !isDesktopApp && autoBleEnabled && (
+                autoBleStatus.flagNeeded ||
+                !autoBleCaps.hasGetDevices ||
+                !autoBleCaps.hasWatchAdvertisements ||
+                autoBleStatus.reason === 'no_permitted_devices'
+              );
+              const inactiveReasonMessage = !autoBleStatus.active
+                ? autoBleStatus.reason === 'no_permitted_devices'
+                  ? tr(
+                      'Preglednik je vratio 0 trajnih BLE dozvola — uključi flag ispod, restartaj preglednik i jednom ručno upari senzore.',
+                      'Browser returned 0 persistent BLE permissions — enable the flag below, restart browser, and pair each sensor once manually.'
+                    )
+                  : autoBleStatus.reason === 'no_permitted_match'
+                  ? tr(
+                      'Dozvole preglednika ne odgovaraju spremljenim senzorima — spoji ih jednom ručno da se osvježe.',
+                      'Browser permissions do not match remembered sensors — connect them once manually to refresh.'
+                    )
+                  : autoBleStatus.reason === 'unsupported_browser' || autoBleStatus.reason === 'get_devices_failed'
+                  ? tr(
+                      'Preglednik trenutno ne podržava getDevices() — uključi flag ispod i restartaj Chrome/Edge.',
+                      'Browser currently does not expose getDevices() — enable the flag below and restart Chrome/Edge.'
+                    )
+                  : autoBleStatus.reason === 'timeout'
+                  ? tr(
+                      'Isteklo vrijeme čekanja — probudi senzore i klikni „Spoji poznate sada”.',
+                      'Waiting window expired — wake sensors and click "Connect known now".'
+                    )
+                  : null
+                : null;
               return (
                 <div className="bg-zinc-950/90 border border-sky-500/30 rounded-xl p-3 space-y-2.5 shrink-0">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3799,8 +3902,8 @@ export default function TrainerTab({
                   {knownRoles.length === 0 ? (
                     <div className="text-[11px] text-zinc-500 font-mono">
                       {tr(
-                        'Još nema zapamćenih senzora — spoji ih jednom ručno pa će ih ErgVibe i Chrome zapamtiti.',
-                        'No remembered sensors yet — connect them once manually so ErgVibe and Chrome remember them.'
+                        'Još nema zapamćenih senzora — spoji ih jednom ručno pa će ih ErgVibe zapamtiti.',
+                        'No remembered sensors yet — connect them once manually so ErgVibe remembers them.'
                       )}
                     </div>
                   ) : (
@@ -3861,7 +3964,7 @@ export default function TrainerTab({
                         ) : (
                           <button
                             type="button"
-                            onClick={() => startAutoBleScan({ clearManualSkips: true })}
+                            onClick={() => startAutoBleScan({ clearManualSkips: true, userInitiated: true })}
                             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/35 font-mono text-[11px] font-bold uppercase tracking-wider transition-colors"
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
@@ -3883,32 +3986,50 @@ export default function TrainerTab({
                           </span>
                         )}
                       </div>
+
+                      {inactiveReasonMessage && (
+                        <div className="text-[11px] text-amber-300/90 font-mono leading-relaxed">
+                          {inactiveReasonMessage}
+                        </div>
+                      )}
                     </>
                   )}
 
                   {isDesktopApp && (
-                    <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-2.5 py-1.5 text-[11px] text-emerald-300 font-mono flex items-center gap-2">
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>
-                        {tr(
-                          'ErgVibe Desktop — automatsko spajanje poznatih senzora je aktivno.',
-                          'ErgVibe Desktop — automatic reconnection for known sensors is active.'
-                        )}
-                      </span>
-                    </div>
+                    autoBleCaps.hasNativeDesktopAutoBle ? (
+                      <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-2.5 py-1.5 text-[11px] text-emerald-300 font-mono flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {tr(
+                            'ErgVibe Desktop — nativno automatsko spajanje poznatih senzora je aktivno.',
+                            'ErgVibe Desktop — native automatic reconnection for known sensors is active.'
+                          )}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg px-2.5 py-1.5 text-[11px] text-amber-200 font-mono flex items-center gap-2">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {tr(
+                            'Instaliraj novu ErgVibe Desktop verziju (v1.1.1+) za stabilno BLE spajanje i nativni Auto-BLE.',
+                            'Install the latest ErgVibe Desktop (v1.1.1+) for crash-free BLE connections and native Auto-BLE.'
+                          )}
+                        </span>
+                      </div>
+                    )
                   )}
 
                   {showFlagHint && (
-                    <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-2 text-[11px] text-amber-200/95 space-y-1.5">
+                    <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-2.5 text-[11px] text-amber-200/95 space-y-1.5">
                       <p className="leading-relaxed">
                         {tr(
-                          'Za automatsko buđenje u Chromeu/Edgeu (bez dijaloga), jednom uključi ovaj flag na garažnom PC-u (Enabled) i restartaj preglednik:',
-                          'For automatic wake-and-connect in Chrome/Edge (without picker), enable this flag once on your garage PC and restart the browser:'
+                          '1) Uključi ovaj Chrome/Edge flag (Enabled) i restartaj preglednik — on omogućuje trajno pamćenje BLE senzora i automatsko spajanje:',
+                          '1) Enable this Chrome/Edge flag and restart your browser — it enables persistent BLE permissions and automatic reconnection:'
                         )}
                       </p>
                       <div className="flex items-center gap-2">
                         <code className="flex-1 bg-black/50 border border-amber-500/25 rounded px-2 py-1 text-[10px] font-mono text-amber-100 select-all truncate">
-                          {BLE_AUTO_CONNECT_FLAG_URL}
+                          {browserBleFlagUrl}
                         </code>
                         <button
                           type="button"
@@ -3919,6 +4040,12 @@ export default function TrainerTab({
                           <span>{bleFlagCopied ? tr('Kopirano!', 'Copied!') : tr('Kopiraj', 'Copy')}</span>
                         </button>
                       </div>
+                      <p className="leading-relaxed text-[10px] text-amber-200/80">
+                        {tr(
+                          '2) Nakon restarta preglednika, jednom ručno spoji svaki senzor (stare dozvole prije flaga se ne prenose). Od idućeg ulaza spajat će se automatski.',
+                          '2) After restarting the browser, manually connect each sensor once (permissions granted before enabling the flag are not persisted). Next visit it will reconnect automatically.'
+                        )}
+                      </p>
                     </div>
                   )}
                 </div>
@@ -4309,7 +4436,7 @@ export default function TrainerTab({
                   } else if (allKnownConnected) {
                     openBleDiagnosticModal();
                   } else {
-                    startAutoBleScan({ clearManualSkips: true });
+                    startAutoBleScan({ clearManualSkips: true, userInitiated: true });
                   }
                 }}
                 title={

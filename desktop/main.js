@@ -17,11 +17,12 @@ const LOCAL_URL = 'http://localhost:5173';
 const isLocalMode = process.argv.includes('--local');
 const TARGET_URL = process.env.ERGVIBE_URL || (isLocalMode ? LOCAL_URL : PROD_URL);
 
-// Enable Web Bluetooth persistent permissions & watchAdvertisements natively inside ErgVibe Desktop
-// (users never need to touch chrome://flags).
+// Enable Web Bluetooth natively inside ErgVibe Desktop.
+// IMPORTANT: Do NOT enable WebBluetoothNewPermissionsBackend in Electron!
+// Electron's ElectronBluetoothDelegate::GetDeviceAddress() is NOTIMPLEMENTED() and returns "",
+// which makes Chromium kill the renderer (BDH_DEVICE_NOT_ALLOWED_FOR_ORIGIN) on device.gatt.connect().
+// Persistent Auto-BLE in ErgVibe Desktop is handled natively via select-bluetooth-device matching below.
 app.commandLine.appendSwitch('enable-web-bluetooth');
-app.commandLine.appendSwitch('enable-experimental-web-platform-features');
-app.commandLine.appendSwitch('enable-features', 'WebBluetoothNewPermissionsBackend');
 // Prevent Chromium from throttling 1s workout timers or BLE streams when window loses focus
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
@@ -141,6 +142,48 @@ let pendingBleCallback = null;
 let bleScanActive = false;
 let bleCancelRequestedAt = 0;
 
+// Native Desktop silent Auto-BLE state (matches known hardware MAC address / name via select-bluetooth-device)
+let autoBleState = {
+  active: false,
+  targets: [],
+  lastMatch: null
+};
+
+function resetAutoBleState(clearMatch = false) {
+  autoBleState.active = false;
+  autoBleState.targets = [];
+  if (clearMatch) {
+    autoBleState.lastMatch = null;
+  }
+}
+
+function matchAutoBleTarget(devices, targets) {
+  if (!Array.isArray(devices) || devices.length === 0 || !Array.isArray(targets) || targets.length === 0) {
+    return null;
+  }
+
+  // Pass 1: exact hardware BLE address match (case-insensitive)
+  for (const target of targets) {
+    const targetAddr = String(target?.address || '').trim().toLowerCase();
+    if (!targetAddr) continue;
+    const hit = devices.find((d) => String(d?.deviceId || '').trim().toLowerCase() === targetAddr);
+    if (hit) return { target, device: hit };
+  }
+
+  // Pass 2: trimmed device name match (case-insensitive fallback)
+  for (const target of targets) {
+    const targetName = String(target?.name || '').trim().toLowerCase();
+    if (!targetName) continue;
+    const hit = devices.find((d) => {
+      const devName = String(d?.deviceName || '').trim().toLowerCase();
+      return Boolean(devName) && devName === targetName;
+    });
+    if (hit) return { target, device: hit };
+  }
+
+  return null;
+}
+
 function resolvePendingBle(deviceId = '') {
   if (typeof pendingBleCallback === 'function') {
     const cb = pendingBleCallback;
@@ -252,12 +295,14 @@ function createMainWindow() {
     }
   });
 
-  // Intercept Web Bluetooth device selection so ErgVibe can show its own dark BLE picker
-  // (works inside Fullscreen without Chromium's ChooserBubbleUi deadlock!)
+  // Intercept Web Bluetooth device selection so ErgVibe can either:
+  // 1) silently auto-match known garage sensors (zero picker popup, persistent across restarts), or
+  // 2) show its own dark BLE picker (works inside Fullscreen without Chromium's ChooserBubbleUi deadlock!)
   mainWindow.webContents.on('select-bluetooth-device', (event, deviceList, callback) => {
     event.preventDefault();
     if (bleCancelRequestedAt > 0 && Date.now() - bleCancelRequestedAt < 15000) {
       bleCancelRequestedAt = 0;
+      resetAutoBleState(false);
       try {
         callback('');
       } catch {
@@ -273,6 +318,21 @@ function createMainWindow() {
       deviceId: d.deviceId,
       deviceName: d.deviceName || ''
     }));
+
+    // Silent Auto-BLE mode: match known sensor by hardware address or name without opening picker modal
+    if (autoBleState.active) {
+      const hit = matchAutoBleTarget(normalized, autoBleState.targets);
+      if (hit) {
+        resetAutoBleState(false);
+        autoBleState.lastMatch = {
+          role: hit.target.role,
+          deviceId: hit.device.deviceId,
+          deviceName: hit.device.deviceName || ''
+        };
+        resolvePendingBle(hit.device.deviceId);
+      }
+      return;
+    }
 
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('ergvibe:ble-devices', {
@@ -330,11 +390,23 @@ function createMainWindow() {
     return { action: 'deny' };
   });
 
-  // Cancel any dangling BLE picker callback on page reload/navigation
+  // Cancel any dangling BLE picker / auto-BLE callback on page reload/navigation
   mainWindow.webContents.on('did-start-navigation', (_event, _url, _isInPlace, isMainFrame) => {
-    if (isMainFrame && bleScanActive) {
-      resolvePendingBle('');
+    if (isMainFrame) {
+      resetAutoBleState(true);
+      if (bleScanActive || typeof pendingBleCallback === 'function') {
+        resolvePendingBle('');
+      }
     }
+  });
+
+  // Safety net: log unexpected renderer termination and clear dangling BLE handles
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    console.error('[ErgVibe Desktop] Renderer process gone:', details);
+    resetAutoBleState(true);
+    pendingBleCallback = null;
+    bleScanActive = false;
+    bleCancelRequestedAt = 0;
   });
 
   // Graceful offline page if the garage PC has no internet when opening the app
@@ -347,6 +419,7 @@ function createMainWindow() {
   });
 
   mainWindow.on('closed', () => {
+    resetAutoBleState(true);
     resolvePendingBle('');
     setKeepAwake(false);
     mainWindow = null;
@@ -357,13 +430,27 @@ function createMainWindow() {
   });
 }
 
-// IPC handlers exposed via preload.js
-ipcMain.handle('ergvibe:ble-prepare', () => {
+function prepareManualBleScan() {
+  resetAutoBleState(true);
+  if (typeof pendingBleCallback === 'function') {
+    resolvePendingBle('');
+  }
+  bleScanActive = false;
   bleCancelRequestedAt = 0;
   return true;
+}
+
+// IPC handlers exposed via preload.js
+ipcMain.on('ergvibe:ble-prepare-sync', (event) => {
+  event.returnValue = prepareManualBleScan();
+});
+
+ipcMain.handle('ergvibe:ble-prepare', () => {
+  return prepareManualBleScan();
 });
 
 ipcMain.handle('ergvibe:ble-select', (_event, deviceId) => {
+  resetAutoBleState(false);
   resolvePendingBle(typeof deviceId === 'string' ? deviceId : '');
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('ergvibe:ble-devices', {
@@ -372,6 +459,56 @@ ipcMain.handle('ergvibe:ble-select', (_event, deviceId) => {
     });
   }
   return true;
+});
+
+ipcMain.handle('ergvibe:ble-auto-arm', (_event, payload) => {
+  if (typeof pendingBleCallback === 'function') {
+    resolvePendingBle('');
+  }
+  bleScanActive = false;
+  bleCancelRequestedAt = 0;
+
+  const rawTargets = Array.isArray(payload?.targets) ? payload.targets : [];
+  const sanitized = rawTargets
+    .filter((t) => t && typeof t.role === 'string' && (t.address || t.name))
+    .map((t) => ({
+      role: String(t.role),
+      address: typeof t.address === 'string' ? t.address.trim() : '',
+      name: typeof t.name === 'string' ? t.name.trim() : ''
+    }));
+
+  autoBleState = {
+    active: sanitized.length > 0,
+    targets: sanitized,
+    lastMatch: null
+  };
+  return autoBleState.active;
+});
+
+ipcMain.handle('ergvibe:ble-auto-cancel', () => {
+  resetAutoBleState(false);
+  resolvePendingBle('');
+  return true;
+});
+
+ipcMain.handle('ergvibe:ble-auto-consume-match', () => {
+  const match = autoBleState.lastMatch;
+  autoBleState.lastMatch = null;
+  return match;
+});
+
+ipcMain.handle('ergvibe:grant-user-gesture', async () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return false;
+  try {
+    await mainWindow.webContents.executeJavaScript(
+      'typeof window.__ergvibeRunWithGesture === "function" && window.__ergvibeRunWithGesture()',
+      true
+    );
+    return true;
+  } catch (err) {
+    console.warn('[ErgVibe Desktop] grant-user-gesture error:', err);
+    return false;
+  }
 });
 
 ipcMain.handle('ergvibe:set-keep-awake', (_event, active) => {

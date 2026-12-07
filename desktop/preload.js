@@ -22,9 +22,15 @@ contextBridge.exposeInMainWorld('ergvibeDesktop', {
     };
   },
 
-  prepareBleScan: () => ipcRenderer.invoke('ergvibe:ble-prepare'),
+  prepareBleScan: () => ipcRenderer.sendSync('ergvibe:ble-prepare-sync'),
   selectBleDevice: (deviceId) => ipcRenderer.invoke('ergvibe:ble-select', deviceId),
   cancelBleSelect: () => ipcRenderer.invoke('ergvibe:ble-select', ''),
+
+  // Native Desktop silent Auto-BLE (matches known MAC address / name in select-bluetooth-device)
+  armAutoBle: (targets) => ipcRenderer.invoke('ergvibe:ble-auto-arm', { targets }),
+  cancelAutoBle: () => ipcRenderer.invoke('ergvibe:ble-auto-cancel'),
+  consumeAutoBleMatch: () => ipcRenderer.invoke('ergvibe:ble-auto-consume-match'),
+  runWithUserGesture: () => ipcRenderer.invoke('ergvibe:grant-user-gesture'),
 
   // Keep display awake during indoor cycling workouts
   setKeepAwake: (active) => ipcRenderer.invoke('ergvibe:set-keep-awake', Boolean(active)),
