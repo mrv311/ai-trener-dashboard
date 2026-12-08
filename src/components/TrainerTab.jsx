@@ -490,6 +490,7 @@ export default function TrainerTab({
   const [showStopPrompt, setShowStopPrompt] = useState(false);
   const [showExtendPrompt, setShowExtendPrompt] = useState(false);
   const [extendCountdown, setExtendCountdown] = useState(EXTEND_PROMPT_AUTO_FINISH_SEC);
+  const [extendCountdownPaused, setExtendCountdownPaused] = useState(false);
   const handleFinishWorkoutRef = useRef(null);
   const [intervalSummary, setIntervalSummary] = useState(null);
   const intervalSummaryTimerRef = useRef(null);
@@ -931,8 +932,14 @@ export default function TrainerTab({
     }
 
     // Pozovi parent callback za navigaciju
+    setExtendCountdownPaused(false);
     if (onClose) onClose();
-  }, [disconnectAllSensors, onClose, userId]);
+  }, [disconnectAllSensors, onClose, userId, dismissIntervalSummary]);
+
+  const handleDiscardWorkout = useCallback(() => {
+    handleCloseWorkout();
+    if (onActiveSessionPersisted) onActiveSessionPersisted();
+  }, [handleCloseWorkout, onActiveSessionPersisted]);
 
   // Inicijalizacija Web Workera za precizno mjerenje vremena (zaobilazi pozadinsko usporavanje taba)
   useEffect(() => {
@@ -1011,6 +1018,7 @@ export default function TrainerTab({
       setIsAutoPaused(false);
       dismissIntervalSummary();
       setExtendCountdown(EXTEND_PROMPT_AUTO_FINISH_SEC);
+      setExtendCountdownPaused(false);
       setShowExtendPrompt(true);
       playBeep(980, 0.16);
       closeMiniHudRef.current();
@@ -1019,7 +1027,7 @@ export default function TrainerTab({
 
   // 15s automatsko odbrojavanje na Extend prozoru (ako korisnik već siđe s bicikla, samo spremi trening)
   useEffect(() => {
-    if (!showExtendPrompt || isFinished) return;
+    if (!showExtendPrompt || isFinished || extendCountdownPaused) return;
     const timer = setInterval(() => {
       setExtendCountdown((prev) => {
         if (prev <= 1) {
@@ -1030,7 +1038,7 @@ export default function TrainerTab({
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [showExtendPrompt, isFinished]);
+  }, [showExtendPrompt, isFinished, extendCountdownPaused]);
 
   useEffect(() => {
     if (showExtendPrompt && !isFinished && extendCountdown <= 0) {
@@ -4567,12 +4575,15 @@ export default function TrainerTab({
         showExtendPrompt={showExtendPrompt}
         extendCountdown={extendCountdown}
         extendCountdownMax={EXTEND_PROMPT_AUTO_FINISH_SEC}
+        extendCountdownPaused={extendCountdownPaused}
         extendCooldownPct={extendCooldownPct}
         extendCooldownWatts={extendCooldownWatts}
         elapsedTime={elapsedTime}
         liveMetrics={liveMetrics}
         onExtendAfterFinish={handleExtendAfterFinish}
         onConfirmFinishFromExtend={handleConfirmFinishFromExtend}
+        onDiscardWorkout={handleDiscardWorkout}
+        onSetExtendCountdownPaused={setExtendCountdownPaused}
         isFinished={isFinished}
         confirmStop={confirmStop}
         cancelStop={cancelStop}

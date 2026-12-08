@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Square, Award, CheckCircle2, Download, Route, Gauge, Loader2, AlertCircle, Clock, RefreshCw, Image as ImageIcon, ExternalLink, UploadCloud, Plus } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Square, Award, CheckCircle2, Download, Route, Gauge, Loader2, AlertCircle, Clock, RefreshCw, Image as ImageIcon, ExternalLink, UploadCloud, Plus, Trash2 } from 'lucide-react';
 import WorkoutAIAnalysisPanel from '../ai/WorkoutAIAnalysisPanel';
 import RideCardModal from '../RideCardModal';
 import { useI18n } from '../../i18n/I18nContext';
@@ -20,12 +20,15 @@ export default function TrainerModals({
   showExtendPrompt = false,
   extendCountdown = 15,
   extendCountdownMax = 15,
+  extendCountdownPaused = false,
   extendCooldownPct = 50,
   extendCooldownWatts = 100,
   elapsedTime = 0,
   liveMetrics = null,
   onExtendAfterFinish,
   onConfirmFinishFromExtend,
+  onDiscardWorkout,
+  onSetExtendCountdownPaused,
   isFinished,
   confirmStop,
   cancelStop,
@@ -56,6 +59,19 @@ export default function TrainerModals({
 }) {
   const { tr, tCat } = useI18n();
   const [showRideCard, setShowRideCard] = useState(false);
+  const [confirmDiscardStop, setConfirmDiscardStop] = useState(false);
+  const [confirmDiscardExtend, setConfirmDiscardExtend] = useState(false);
+
+  useEffect(() => {
+    if (!showStopPrompt) setConfirmDiscardStop(false);
+  }, [showStopPrompt]);
+
+  useEffect(() => {
+    if (!showExtendPrompt) {
+      setConfirmDiscardExtend(false);
+      if (onSetExtendCountdownPaused) onSetExtendCountdownPaused(false);
+    }
+  }, [showExtendPrompt, onSetExtendCountdownPaused]);
 
   const rideCardPayload = useMemo(() => {
     if (!summaryStats) return null;
@@ -121,16 +137,67 @@ export default function TrainerModals({
               {tr('Prekinuti trening?', 'End workout?')}
             </h2>
             <p className="text-zinc-400 mb-6 short:mb-4 text-xs md:text-sm">
-              {tr('Želiš li ranije završiti sesiju i spremiti dosadašnju telemetriju?', 'Do you want to end the session early and save your telemetry so far?')}
+              {tr('Želiš li spremiti dosadašnju telemetriju, odbaciti vožnju ili nastaviti?', 'Do you want to save your telemetry so far, discard the ride, or keep riding?')}
             </p>
-            <div className="flex flex-col gap-2.5 w-full">
-              <button onClick={confirmStop} className="w-full py-3 short:py-2.5 bg-rose-500 text-white rounded-xl font-bold hover:bg-rose-600 transition-colors">
-                {tr('Da, završi i spremi', 'Yes, finish & save')}
-              </button>
-              <button onClick={cancelStop} className="w-full py-3 short:py-2.5 bg-zinc-900 text-zinc-300 rounded-xl font-bold hover:bg-zinc-800 transition-colors border border-zinc-800">
-                {tr('Ne, nastavi vožnju', 'No, keep riding')}
-              </button>
-            </div>
+
+            {confirmDiscardStop ? (
+              <div className="w-full rounded-xl bg-rose-500/10 border border-rose-500/35 p-3.5 flex flex-col gap-2.5">
+                <p className="text-xs text-rose-200 font-semibold">
+                  {tr(
+                    'Sigurno odbaciti trening? Podaci neće biti spremljeni u ErgVibe ni na Intervals.icu.',
+                    'Discard this ride? Nothing will be saved to ErgVibe or Intervals.icu.'
+                  )}
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDiscardStop(false)}
+                    className="py-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 font-bold text-xs border border-zinc-700 transition-colors"
+                  >
+                    {tr('Odustani', 'Cancel')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmDiscardStop(false);
+                      if (onDiscardWorkout) onDiscardWorkout();
+                    }}
+                    className="py-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    {tr('Odbaci', 'Discard')}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2.5 w-full">
+                <button
+                  type="button"
+                  onClick={confirmStop}
+                  className="w-full py-3 short:py-2.5 bg-volt-400 hover:bg-volt-300 text-zinc-950 rounded-xl font-bold transition-colors flex items-center justify-center gap-2"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  {tr('Završi i spremi', 'Finish & save')}
+                </button>
+                <button
+                  type="button"
+                  onClick={cancelStop}
+                  className="w-full py-3 short:py-2.5 bg-zinc-900 text-zinc-200 rounded-xl font-bold hover:bg-zinc-800 transition-colors border border-zinc-800"
+                >
+                  {tr('Nastavi vožnju', 'Keep riding')}
+                </button>
+                {onDiscardWorkout && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDiscardStop(true)}
+                    className="w-full py-2.5 short:py-2 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 hover:text-rose-300 rounded-xl font-bold text-xs border border-rose-500/25 transition-colors flex items-center justify-center gap-1.5 mt-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    {tr('Odbaci trening (bez spremanja)', 'Discard workout (don\'t save)')}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -171,59 +238,112 @@ export default function TrainerModals({
               </div>
             </div>
 
-            {/* Opcije produžetka (+5 min / +10 min) */}
-            <div className="grid grid-cols-2 gap-2.5 w-full mb-3">
-              <button
-                type="button"
-                onClick={() => onExtendAfterFinish && onExtendAfterFinish(5)}
-                className="flex flex-col items-center justify-center py-3 px-3 rounded-xl bg-volt-400/12 hover:bg-volt-400/20 border border-volt-400/40 text-volt-300 transition-all active:scale-[0.98]"
-              >
-                <span className="flex items-center gap-1 text-base md:text-lg font-display font-bold uppercase tracking-wide text-volt-300">
-                  <Plus className="w-4 h-4" /> 5 min
-                </span>
-                <span className="text-[10px] font-mono text-zinc-400 mt-0.5">
-                  {tr('Hlađenje', 'Cooldown')} · {extendCooldownPct}% ({extendCooldownWatts}W)
-                </span>
-              </button>
+            {confirmDiscardExtend ? (
+              <div className="w-full rounded-xl bg-rose-500/10 border border-rose-500/35 p-3.5 flex flex-col gap-2.5">
+                <p className="text-xs text-rose-200 font-semibold">
+                  {tr(
+                    'Sigurno odbaciti trening? Odbrojavanje je pauzirano — ništa neće biti spremljeno u ErgVibe ni na Intervals.icu.',
+                    'Discard this ride? Auto-save is paused — nothing will be saved to ErgVibe or Intervals.icu.'
+                  )}
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmDiscardExtend(false);
+                      if (onSetExtendCountdownPaused) onSetExtendCountdownPaused(false);
+                    }}
+                    className="py-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 font-bold text-xs border border-zinc-700 transition-colors"
+                  >
+                    {tr('Odustani', 'Cancel')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmDiscardExtend(false);
+                      if (onSetExtendCountdownPaused) onSetExtendCountdownPaused(false);
+                      if (onDiscardWorkout) onDiscardWorkout();
+                    }}
+                    className="py-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    {tr('Odbaci trening', 'Discard ride')}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {/* Opcije produžetka (+5 min / +10 min) */}
+                <div className="grid grid-cols-2 gap-2.5 w-full mb-3">
+                  <button
+                    type="button"
+                    onClick={() => onExtendAfterFinish && onExtendAfterFinish(5)}
+                    className="flex flex-col items-center justify-center py-3 px-3 rounded-xl bg-volt-400/12 hover:bg-volt-400/20 border border-volt-400/40 text-volt-300 transition-all active:scale-[0.98]"
+                  >
+                    <span className="flex items-center gap-1 text-base md:text-lg font-display font-bold uppercase tracking-wide text-volt-300">
+                      <Plus className="w-4 h-4" /> 5 min
+                    </span>
+                    <span className="text-[10px] font-mono text-zinc-400 mt-0.5">
+                      {tr('Hlađenje', 'Cooldown')} · {extendCooldownPct}% ({extendCooldownWatts}W)
+                    </span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => onExtendAfterFinish && onExtendAfterFinish(10)}
-                className="flex flex-col items-center justify-center py-3 px-3 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 transition-all active:scale-[0.98]"
-              >
-                <span className="flex items-center gap-1 text-base md:text-lg font-display font-bold uppercase tracking-wide text-emerald-300">
-                  <Plus className="w-4 h-4" /> 10 min
-                </span>
-                <span className="text-[10px] font-mono text-zinc-400 mt-0.5">
-                  {tr('Hlađenje', 'Cooldown')} · {extendCooldownPct}% ({extendCooldownWatts}W)
-                </span>
-              </button>
-            </div>
+                  <button
+                    type="button"
+                    onClick={() => onExtendAfterFinish && onExtendAfterFinish(10)}
+                    className="flex flex-col items-center justify-center py-3 px-3 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 transition-all active:scale-[0.98]"
+                  >
+                    <span className="flex items-center gap-1 text-base md:text-lg font-display font-bold uppercase tracking-wide text-emerald-300">
+                      <Plus className="w-4 h-4" /> 10 min
+                    </span>
+                    <span className="text-[10px] font-mono text-zinc-400 mt-0.5">
+                      {tr('Hlađenje', 'Cooldown')} · {extendCooldownPct}% ({extendCooldownWatts}W)
+                    </span>
+                  </button>
+                </div>
 
-            {/* Završi i spremi s vizualnim odbrojavanjem */}
-            <button
-              type="button"
-              onClick={onConfirmFinishFromExtend}
-              className="relative overflow-hidden w-full py-3.5 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-100 font-bold border border-zinc-700/90 transition-colors flex items-center justify-center gap-2"
-            >
-              <CheckCircle2 className="w-4 h-4 text-volt-400 shrink-0" />
-              <span>{tr('Završi i spremi', 'Finish & save')}</span>
-              <span className="text-xs font-mono telemetry-num text-zinc-400 bg-zinc-950/90 border border-zinc-800 px-1.5 py-0.5 rounded">
-                {extendCountdown}s
-              </span>
-              <div
-                className="absolute bottom-0 left-0 h-1 bg-volt-400/80 transition-all duration-1000 ease-linear"
-                style={{ width: `${Math.max(0, Math.min(100, (extendCountdown / Math.max(1, extendCountdownMax)) * 100))}%` }}
-              />
-            </button>
+                {/* Završi i spremi s vizualnim odbrojavanjem */}
+                <button
+                  type="button"
+                  onClick={onConfirmFinishFromExtend}
+                  className="relative overflow-hidden w-full py-3.5 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-100 font-bold border border-zinc-700/90 transition-colors flex items-center justify-center gap-2"
+                >
+                  <CheckCircle2 className="w-4 h-4 text-volt-400 shrink-0" />
+                  <span>{tr('Završi i spremi', 'Finish & save')}</span>
+                  <span className="text-xs font-mono telemetry-num text-zinc-400 bg-zinc-950/90 border border-zinc-800 px-1.5 py-0.5 rounded">
+                    {extendCountdown}s
+                  </span>
+                  <div
+                    className="absolute bottom-0 left-0 h-1 bg-volt-400/80 transition-all duration-1000 ease-linear"
+                    style={{ width: `${Math.max(0, Math.min(100, (extendCountdown / Math.max(1, extendCountdownMax)) * 100))}%` }}
+                  />
+                </button>
 
-            <p className="text-[11px] font-mono text-zinc-500 mt-2.5">
-              {tr(
-                'Automatsko spremanje za {sec} s ako ne odabereš produžetak.',
-                'Auto-saving in {sec}s if you do not extend.',
-                { sec: extendCountdown }
-              )}
-            </p>
+                {onDiscardWorkout && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmDiscardExtend(true);
+                      if (onSetExtendCountdownPaused) onSetExtendCountdownPaused(true);
+                    }}
+                    className="mt-3 text-xs font-mono font-bold text-zinc-500 hover:text-rose-400 transition-colors inline-flex items-center gap-1.5 py-1 px-2 rounded-lg hover:bg-rose-500/10"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    {tr('Odbaci trening (bez spremanja)', 'Discard workout (don\'t save)')}
+                  </button>
+                )}
+
+                <p className="text-[11px] font-mono text-zinc-500 mt-1.5">
+                  {extendCountdownPaused
+                    ? tr('Automatsko spremanje pauzirano.', 'Auto-save paused.')
+                    : tr(
+                        'Automatsko spremanje za {sec} s ako ne odabereš produžetak.',
+                        'Auto-saving in {sec}s if you do not extend.',
+                        { sec: extendCountdown }
+                      )}
+                </p>
+              </>
+            )}
           </div>
         </div>
       )}
