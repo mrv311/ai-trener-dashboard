@@ -4,8 +4,8 @@
 
 @layer base {
   :root {
-    --accent-glow-alpha: 0.28;
-    --accent-glow-sub-alpha: 0.18;
+    --accent-glow-alpha: 0.16;
+    --accent-glow-sub-alpha: 0.09;
   }
 
   :root[data-glow="quiet"] {
@@ -102,23 +102,19 @@
 }
 
 @layer components {
-  /* Taktilni karbonski panel s finim gornjim rubnim odsjajem (bez zamućene magle) */
+  /* Čista, taktilna tamna površina s finim gornjim rubnim odsjajem (pro studio estetika) */
   .carbon-panel {
-    @apply bg-zinc-900 border border-zinc-800 shadow-hardware;
+    @apply bg-zinc-900/95 border border-zinc-800/90 shadow-hardware;
   }
 
-  /* Suptilna tehnička mikro-mreža za pozadinu cockpita */
+  /* Suptilna dubina pozadine bez agresivne mreže linija */
   .bg-telemetry-grid {
-    background-size: 28px 28px;
-    background-image:
-      linear-gradient(to right, rgba(255, 255, 255, 0.022) 1px, transparent 1px),
-      linear-gradient(to bottom, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+    background-image: radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.025) 0%, transparent 58%);
   }
 
-  /* Fina dijagonalna karbonska tekstura za zaglavlja i aktivne kartice */
+  /* Suptilni naglasak zaglavlja bez šuma točkica */
   .bg-carbon-weave {
-    background-image: radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 0);
-    background-size: 10px 10px;
+    background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.022) 0%, transparent 100%);
   }
 }
 
