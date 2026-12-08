@@ -6,7 +6,8 @@ import {
   createEvent,
   createEventsBatch,
   deleteEvent,
-  deleteEventsBatch
+  deleteEventsBatch,
+  deleteActivityFromIntervals
 } from '../services/intervalsApi';
 import { supabase } from '../services/supabaseClient';
 import { parseWorkoutDoc, categorizeWorkout, calculateCategoryDifficulty } from '../utils/workoutParser';
@@ -1378,58 +1379,152 @@ export function useIntervalsData(intervalsId, intervalsKey, userId, { onReschedu
   }, [intervalsId, intervalsKey, userId]);
 
   /**
-   * Briše odrađenu aktivnost iz Supabase baze.
-   * Koristi se za brisanje lokalnih završenih treninga iz kalendara.
+   * Briše odrađenu aktivnost jednim klikom iz Supabase baze, localStorage backupa
+   * i (ako postoji povezana ili izvorna aktivnost) s Intervals.icu.
    */
   const handleDeleteCompletedActivity = useCallback(async (activityId) => {
     if (!activityId) return;
 
+    const workoutItem = workouts.find(
+      (w) => String(w.id) === String(activityId) || String(w.actId) === String(activityId)
+    );
+
     if (activityId.startsWith('supabase-')) {
       const rawId = activityId.replace('supabase-', '');
-      try {
-        if (userId && userId !== 'guest' && !String(rawId).startsWith('local_act_')) {
-          const { error } = await supabase
-            .from('completed_activities')
-            .delete()
-            .eq('id', rawId);
+      const sbItem = supabaseActivities.find((act) => String(act.id) === String(rawId));
+      const startedAtIso = workoutItem?.started_at || sbItem?.started_at || null;
+      const targetStartMs = startedAtIso ? new Date(startedAtIso).getTime() : NaN;
+      const linkedIcuId = workoutItem?.matchedIntervalsActId ? String(workoutItem.matchedIntervalsActId) : null;
 
-          if (error) {
-            console.warn('Greška pri brisanju Supabase aktivnosti, pokušavam obrisati samo lokalno:', error);
+      try {
+        // 1. Obriši iz Supabase baze
+        if (userId && userId !== 'guest') {
+          if (!String(rawId).startsWith('local_act_')) {
+            const { error } = await supabase
+              .from('completed_activities')
+              .delete()
+              .eq('id', rawId)
+              .eq('user_id', userId);
+            if (error) {
+              console.warn('Greška pri brisanju Supabase aktivnosti, pokušavam obrisati lokalno:', error);
+            }
+          } else if (Number.isFinite(targetStartMs)) {
+            const winStart = new Date(targetStartMs - 60000).toISOString();
+            const winEnd = new Date(targetStartMs + 60000).toISOString();
+            await supabase
+              .from('completed_activities')
+              .delete()
+              .eq('user_id', userId)
+              .gte('started_at', winStart)
+              .lte('started_at', winEnd);
           }
         }
 
-        // Obriši i iz localStorage fallbacka
+        // 2. Obriši i sve podudarajuće zapise iz localStorage backupa (po ID-u ILI po started_at unutar ±60s!)
         try {
-          const localFallback = JSON.parse(localStorage.getItem(`ai_trener_local_completed_activities_${userId || 'guest'}`) || '[]');
-          const updatedFallback = localFallback.filter(act => String(act.id) !== String(rawId) && String(act.id) !== `local_act_${rawId}`);
-          localStorage.setItem(`ai_trener_local_completed_activities_${userId || 'guest'}`, JSON.stringify(updatedFallback));
+          const localKey = `ai_trener_local_completed_activities_${userId || 'guest'}`;
+          const localFallback = JSON.parse(localStorage.getItem(localKey) || '[]');
+          const updatedFallback = localFallback.filter((act) => {
+            if (String(act.id) === String(rawId) || String(act.id) === `local_act_${rawId}`) return false;
+            if (Number.isFinite(targetStartMs) && act.started_at) {
+              const actMs = new Date(act.started_at).getTime();
+              if (Number.isFinite(actMs) && Math.abs(actMs - targetStartMs) < 60000) return false;
+            }
+            return true;
+          });
+          localStorage.setItem(localKey, JSON.stringify(updatedFallback));
         } catch (e) {
           console.warn('Greška pri brisanju iz localStorage:', e);
         }
 
+        // 3. Ako postoji povezana aktivnost na Intervals.icu, obriši je i tamo da se ne vrati na sljedećem syncu!
+        if (linkedIcuId && intervalsKey) {
+          try {
+            await deleteActivityFromIntervals(intervalsKey, linkedIcuId);
+          } catch (icuErr) {
+            console.warn('Upozorenje pri brisanju povezane Intervals.icu aktivnosti:', icuErr);
+          }
+          setRawActivities((prev) => prev.filter((act) => String(act.id) !== linkedIcuId));
+        }
+
         // Odmah ukloni iz lokalnog stanja
-        setSupabaseActivities(prev => prev.filter(act => String(act.id) !== String(rawId) && String(act.id) !== `local_act_${rawId}`));
+        setSupabaseActivities((prev) => prev.filter((act) => {
+          if (String(act.id) === String(rawId) || String(act.id) === `local_act_${rawId}`) return false;
+          if (Number.isFinite(targetStartMs) && act.started_at) {
+            const actMs = new Date(act.started_at).getTime();
+            if (Number.isFinite(actMs) && Math.abs(actMs - targetStartMs) < 60000) return false;
+          }
+          return true;
+        }));
 
         // Osvježi podatke
-        setLocalRefreshTrigger(prev => prev + 1);
+        setLocalRefreshTrigger((prev) => prev + 1);
         return { success: true };
       } catch (err) {
         console.error('Kritična greška pri brisanju:', err);
         return { success: false, error: err.message };
       }
     } else if (activityId.startsWith('act-')) {
-      // Skrivanje Intervals.icu aktivnosti lokalno
       const rawId = activityId.replace('act-', '');
+      const rawAct = rawActivities.find((act) => String(act.id) === rawId);
+      const startedAtIso = workoutItem?.started_at || rawAct?.start_date || rawAct?.start_date_local || null;
+      const targetStartMs = startedAtIso ? new Date(startedAtIso).getTime() : NaN;
+
       try {
-        const hiddenList = JSON.parse(localStorage.getItem(`ai_trener_hidden_intervals_activities_${userId || 'guest'}`) || '[]');
-        if (!hiddenList.includes(rawId)) {
-          hiddenList.push(rawId);
-          localStorage.setItem(`ai_trener_hidden_intervals_activities_${userId || 'guest'}`, JSON.stringify(hiddenList));
+        // 1. Trajno obriši na Intervals.icu ako imamo API ključ/OAuth token
+        if (intervalsKey) {
+          try {
+            await deleteActivityFromIntervals(intervalsKey, rawId);
+          } catch (icuErr) {
+            console.warn('Upozorenje pri brisanju aktivnosti s Intervals.icu, skrivam lokalno:', icuErr);
+            const hiddenList = JSON.parse(localStorage.getItem(`ai_trener_hidden_intervals_activities_${userId || 'guest'}`) || '[]');
+            if (!hiddenList.includes(rawId)) {
+              hiddenList.push(rawId);
+              localStorage.setItem(`ai_trener_hidden_intervals_activities_${userId || 'guest'}`, JSON.stringify(hiddenList));
+            }
+          }
+        } else {
+          const hiddenList = JSON.parse(localStorage.getItem(`ai_trener_hidden_intervals_activities_${userId || 'guest'}`) || '[]');
+          if (!hiddenList.includes(rawId)) {
+            hiddenList.push(rawId);
+            localStorage.setItem(`ai_trener_hidden_intervals_activities_${userId || 'guest'}`, JSON.stringify(hiddenList));
+          }
         }
-        
+
+        // 2. Očisti eventualni podudarajući Supabase + localStorage zapis da se ne bi pojavio duplikat
+        if (Number.isFinite(targetStartMs)) {
+          if (userId && userId !== 'guest') {
+            const winStart = new Date(targetStartMs - 60000).toISOString();
+            const winEnd = new Date(targetStartMs + 60000).toISOString();
+            await supabase
+              .from('completed_activities')
+              .delete()
+              .eq('user_id', userId)
+              .gte('started_at', winStart)
+              .lte('started_at', winEnd);
+          }
+          try {
+            const localKey = `ai_trener_local_completed_activities_${userId || 'guest'}`;
+            const localFallback = JSON.parse(localStorage.getItem(localKey) || '[]');
+            const updatedFallback = localFallback.filter((act) => {
+              if (!act.started_at) return true;
+              const actMs = new Date(act.started_at).getTime();
+              return !Number.isFinite(actMs) || Math.abs(actMs - targetStartMs) >= 60000;
+            });
+            localStorage.setItem(localKey, JSON.stringify(updatedFallback));
+          } catch {
+            // ignore
+          }
+          setSupabaseActivities((prev) => prev.filter((act) => {
+            if (!act.started_at) return true;
+            const actMs = new Date(act.started_at).getTime();
+            return !Number.isFinite(actMs) || Math.abs(actMs - targetStartMs) >= 60000;
+          }));
+        }
+
         // Ažuriraj stanje i triggeraj osvježavanje kako bi nestalo iz UI-ja
-        setRawActivities(prev => prev.filter(act => String(act.id) !== rawId));
-        setLocalRefreshTrigger(prev => prev + 1);
+        setRawActivities((prev) => prev.filter((act) => String(act.id) !== rawId));
+        setLocalRefreshTrigger((prev) => prev + 1);
         return { success: true };
       } catch (err) {
         return { success: false, error: err.message };
@@ -1437,7 +1532,7 @@ export function useIntervalsData(intervalsId, intervalsKey, userId, { onReschedu
     } else {
       return { success: false, error: tr('Ovu aktivnost nije moguće obrisati.', 'This activity cannot be deleted.') };
     }
-  }, [userId]);
+  }, [userId, intervalsKey, workouts, supabaseActivities, rawActivities]);
 
   /**
    * Premješta trening na novi datum (D&D reschedule).

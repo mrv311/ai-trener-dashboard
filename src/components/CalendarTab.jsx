@@ -24,25 +24,25 @@ const formatDur = (mins) => {
 };
 
 const getCardBg = (sc) => {
-  if (sc === 'race') return "bg-amber-950/30 border-amber-400/45 hover:border-amber-400/80 border";
-  if (sc === 'green') return "bg-emerald-950/25 border-emerald-500/25 hover:border-emerald-500/45 border";
-  if (sc === 'yellow') return "bg-amber-950/25 border-amber-500/25 hover:border-amber-500/45 border";
-  if (sc === 'red') return "bg-rose-950/25 border-rose-500/25 hover:border-rose-500/45 border";
-  if (sc === 'red-missed') return "bg-rose-950/10 border-rose-500/20 border-dashed border opacity-80";
-  if (sc === 'blue') return "bg-sky-950/25 border-sky-500/25 hover:border-sky-500/45 border";
-  if (sc === 'grey') return "bg-zinc-900/90 border-zinc-800 hover:border-zinc-700 border";
-  return "bg-zinc-900/90 border-zinc-800 hover:border-zinc-700 border";
+  if (sc === 'race') return "bg-amber-950/25 border-amber-400/40 hover:border-amber-400/70 border";
+  if (sc === 'green') return "bg-zinc-900/95 border-zinc-800/90 hover:border-emerald-500/45 border";
+  if (sc === 'yellow') return "bg-zinc-900/95 border-zinc-800/90 hover:border-amber-500/45 border";
+  if (sc === 'red') return "bg-zinc-900/95 border-zinc-800/90 hover:border-rose-500/45 border";
+  if (sc === 'red-missed') return "bg-zinc-950/70 border-rose-500/25 border-dashed border opacity-75 hover:opacity-95";
+  if (sc === 'blue') return "bg-zinc-900/95 border-zinc-800/90 hover:border-sky-500/45 border";
+  if (sc === 'grey') return "bg-zinc-900/95 border-zinc-800/90 hover:border-zinc-700 border";
+  return "bg-zinc-900/95 border-zinc-800/90 hover:border-zinc-700 border";
 };
 
 const getTopCol = (sc) => {
   if (sc === 'race') return "bg-amber-400";
-  if (sc === 'green') return "bg-emerald-400";
-  if (sc === 'yellow') return "bg-amber-400";
-  if (sc === 'red') return "bg-rose-500";
-  if (sc === 'red-missed') return "bg-rose-500/50";
-  if (sc === 'blue') return "bg-sky-400";
-  if (sc === 'grey') return "bg-volt-400/70";
-  return "bg-zinc-600";
+  if (sc === 'green') return "bg-emerald-400/90";
+  if (sc === 'yellow') return "bg-amber-400/90";
+  if (sc === 'red') return "bg-rose-500/90";
+  if (sc === 'red-missed') return "bg-rose-500/45";
+  if (sc === 'blue') return "bg-sky-400/90";
+  if (sc === 'grey') return "bg-volt-400/65";
+  return "bg-zinc-700";
 };
 
 const isDraggable = (w) => !w.isCompleted && (w.isLocal || w.id.startsWith('ev-'));
@@ -165,7 +165,7 @@ const WorkoutGraph = React.memo(function WorkoutGraph({ workoutDoc, isCompleted,
   const displayData = intensityArray;
 
   return (
-    <div className={`relative flex items-end ${expanded ? 'h-14 mt-2.5' : (dense ? 'h-6 mt-1' : 'h-9 mt-2')} w-full bg-zinc-950/90 rounded border border-zinc-800/80 overflow-hidden px-[1px] pt-1`}>
+    <div className={`relative flex items-end ${expanded ? 'h-14 mt-2.5' : (dense ? 'h-6 mt-1' : 'h-9 mt-2')} w-full bg-zinc-950/65 rounded-md overflow-hidden px-[1px] pt-1`}>
       {displayData.map((val, i) => {
         const zone = getZoneFromFtpPercent(val);
         const heightPercent = Math.min((val / 150) * 100, 100);
@@ -173,7 +173,7 @@ const WorkoutGraph = React.memo(function WorkoutGraph({ workoutDoc, isCompleted,
         return (
           <div
             key={i}
-            className={`flex-1 transition-all duration-300 border-t ${BORDER_COLORS[zone]} ${ZONE_COLORS[zone]} ${isCompleted ? 'opacity-85' : 'opacity-50'}`}
+            className={`flex-1 transition-all duration-300 border-t ${BORDER_COLORS[zone]} ${ZONE_COLORS[zone]} ${isCompleted ? 'opacity-85' : 'opacity-55'}`}
             style={{
               height: `${heightPercent}%`,
               minWidth: '1px'
@@ -183,7 +183,7 @@ const WorkoutGraph = React.memo(function WorkoutGraph({ workoutDoc, isCompleted,
       })}
 
       {/* 100% FTP Baseline Indikator (Suptilna linija praga) */}
-      <div className="absolute bottom-[66.6%] left-0 w-full border-b border-dashed border-volt-400/25 pointer-events-none" />
+      <div className="absolute bottom-[66.6%] left-0 w-full border-b border-dashed border-zinc-500/30 pointer-events-none" />
     </div>
   );
 });
@@ -345,7 +345,7 @@ const WorkoutCard = React.memo(function WorkoutCard({ w, isDragging, isDesktop, 
                   <button
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => { e.stopPropagation(); onSelectWorkout(w); }}
-                    className={`text-volt-400 hover:text-zinc-950 bg-volt-400/12 hover:bg-volt-400 ${isDesktop ? 'rounded p-1' : 'rounded-lg p-1.5'} transition-all border border-volt-400/30`}
+                    className={`text-volt-400 hover:text-zinc-950 bg-volt-400/15 hover:bg-volt-400 ${isDesktop ? 'rounded p-1' : 'rounded-lg p-1.5'} transition-colors border border-volt-400/30`}
                     title={tr('Pokreni u trenažeru', 'Start in Trainer')}
                   >
                     <Play className={`${isDesktop ? 'w-3 h-3' : 'w-4 h-4'} fill-current`} />
@@ -356,7 +356,7 @@ const WorkoutCard = React.memo(function WorkoutCard({ w, isDragging, isDesktop, 
               </div>
             </div>
             {/* Title */}
-            <div className={`font-bold ${isExpandedCard ? 'text-[13px] leading-snug line-clamp-3' : (isDenseCard ? 'text-[11px] leading-tight line-clamp-1' : `${isDesktop ? 'text-xs' : 'text-sm'} leading-snug line-clamp-2`)} ${isRace ? 'text-amber-100' : 'text-zinc-100'}`}>
+            <div className={`font-semibold ${isExpandedCard ? 'text-[13px] leading-snug line-clamp-3' : (isDenseCard ? 'text-[11px] leading-tight line-clamp-1' : `${isDesktop ? 'text-xs' : 'text-sm'} leading-snug line-clamp-2`)} ${isRace ? 'text-amber-100' : 'text-zinc-100'}`}>
               {canDrag && <GripVertical className="inline-block w-3 h-3 mr-0.5 -ml-1 text-zinc-600 group-hover/wcard:text-zinc-400 align-middle pointer-events-none transition-colors" />}
               {w.title}
             </div>
@@ -585,17 +585,17 @@ const CalendarDay = React.memo(function CalendarDay({ dObj, dWorks, dPlans = [],
                 e.stopPropagation();
                 onPlanMarkerClick?.(plan);
               }}
-              className="plan-marker-element w-full text-left rounded-lg px-3 py-2 bg-volt-400/12 hover:bg-volt-400/20 border border-volt-400/45 transition-all flex items-center justify-between gap-2"
+              className="plan-marker-element w-full text-left rounded-lg px-3 py-2 bg-volt-400/10 hover:bg-volt-400/15 border border-volt-400/35 transition-colors flex items-center justify-between gap-2"
             >
               <div className="min-w-0 flex items-center gap-2">
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-volt-400 text-zinc-950 text-[9px] font-mono font-black uppercase tracking-wider shrink-0">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-volt-400/20 text-volt-300 border border-volt-400/30 text-[9px] font-mono font-semibold uppercase tracking-wider shrink-0">
                   <Layers className="w-2.5 h-2.5" />
                   PLAN
                 </span>
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-volt-200 truncate">{plan.title}</div>
+                  <div className="text-xs font-semibold text-zinc-100 truncate">{plan.title}</div>
                   <div className="text-[10px] text-zinc-400 truncate">
-                    {plan.methodology || tr('Početak AI plana', 'AI Plan Start')} • {plan.totalWorkouts} {tr('treninga', plan.totalWorkouts === 1 ? 'workout' : 'workouts')}
+                    {plan.methodology || tr('Početak AI plana', 'AI Plan Start')} · {plan.totalWorkouts} {tr('treninga', plan.totalWorkouts === 1 ? 'workout' : 'workouts')}
                   </div>
                 </div>
               </div>
@@ -631,27 +631,27 @@ const CalendarDay = React.memo(function CalendarDay({ dObj, dWorks, dPlans = [],
         }
       }}
     >
-      <div className={`flex justify-between items-center gap-1 flex-wrap shrink-0 ${compact || isDenseDay ? 'mb-1' : (isExpandedDay ? 'mb-3.5 pb-2 border-b border-zinc-800/60' : 'mb-2.5')}`}>
+      <div className={`flex justify-between items-center gap-1 flex-wrap shrink-0 ${compact || isDenseDay ? 'mb-1' : (isExpandedDay ? 'mb-3.5 pb-2 border-b border-zinc-800/60' : 'mb-2')}`}>
         <div className="flex items-center gap-1.5">
           {dObj.day === 1 && typeof dObj.month === 'number' ? (
-            <span className={`bg-volt-400/15 text-volt-300 border border-volt-400/35 px-1.5 py-0.5 rounded font-mono ${isExpandedDay ? 'text-[11px]' : 'text-[10px]'} font-bold uppercase tracking-wider`}>
+            <span className={`bg-volt-400/15 text-volt-300 border border-volt-400/30 px-1.5 py-0.5 rounded font-mono ${isExpandedDay ? 'text-[11px]' : 'text-[10px]'} font-semibold uppercase tracking-wider`}>
               {isEn ? `${monthShortUpper[dObj.month]} 1` : `1. ${monthShortUpper[dObj.month]}`}{dObj.month === 0 ? ` '${String(dObj.year).slice(-2)}` : ''}
             </span>
           ) : (
             <>
-              <span className={`font-mono telemetry-num font-bold ${isExpandedDay ? 'text-sm sm:text-base' : 'text-xs'} ${isTdy ? 'text-volt-400' : (showMonthSplitBg || dObj.isCurrentMonth ? 'text-zinc-200' : 'text-zinc-600')}`}>
+              <span className={`font-mono telemetry-num font-semibold ${isExpandedDay ? 'text-sm sm:text-base' : 'text-xs'} ${isTdy ? 'text-volt-400' : (showMonthSplitBg || dObj.isCurrentMonth ? 'text-zinc-200' : 'text-zinc-600')}`}>
                 {dObj.day}{isExpandedDay && !isEn ? '.' : ''}
               </span>
               {isExpandedDay && typeof dObj.month === 'number' && (
-                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">
+                <span className="text-[10px] font-mono font-medium uppercase tracking-wider text-zinc-500">
                   {monthShortUpper[dObj.month]}
                 </span>
               )}
             </>
           )}
           {isTdy && !compact && (
-            <span className="text-[8px] font-mono font-bold uppercase tracking-widest px-1.5 py-0.5 rounded bg-volt-400/15 text-volt-400 border border-volt-400/30">
-              {tr('DANAS', 'TODAY')}
+            <span className="text-[9px] font-medium uppercase tracking-wider px-1.5 py-0.5 rounded bg-volt-400/15 text-volt-300">
+              {tr('Danas', 'Today')}
             </span>
           )}
         </div>
@@ -691,27 +691,27 @@ const CalendarDay = React.memo(function CalendarDay({ dObj, dWorks, dPlans = [],
               'AI Plan: {title} — click for options (Analyze, Edit, Delete)',
               { title: plan.title }
             )}
-            className={`plan-marker-element w-full text-left rounded-lg overflow-hidden border border-volt-400/50 bg-volt-400/12 hover:bg-volt-400/20 hover:border-volt-400 transition-all cursor-pointer ${
+            className={`plan-marker-element w-full text-left rounded-lg overflow-hidden border border-volt-400/35 bg-volt-400/10 hover:bg-volt-400/15 hover:border-volt-400/60 transition-colors cursor-pointer ${
               compact ? 'px-1.5 py-1' : (isExpandedDay ? 'p-2.5' : (isDenseDay ? 'px-2 py-1' : 'p-2'))
             }`}
           >
             <div className="flex items-center justify-between gap-1">
-              <span className="inline-flex items-center gap-1 text-[9px] font-mono font-black uppercase tracking-wider text-zinc-950 bg-volt-400 px-1.5 py-0.5 rounded">
+              <span className="inline-flex items-center gap-1 text-[9px] font-mono font-semibold uppercase tracking-wider text-volt-300 bg-volt-400/15 border border-volt-400/25 px-1.5 py-0.5 rounded">
                 <Layers className="w-2.5 h-2.5" />
-                AI PLAN
+                AI Plan
               </span>
               {!compact && plan.totalWorkouts > 0 && (
-                <span className="text-[9px] font-mono font-bold text-volt-300">
+                <span className="text-[9px] font-mono font-semibold text-zinc-400">
                   {plan.completedCount}/{plan.totalWorkouts}
                 </span>
               )}
             </div>
-            <div className={`${isExpandedDay ? 'text-xs' : 'text-[11px]'} font-bold text-zinc-100 truncate mt-1 leading-tight`}>
+            <div className={`${isExpandedDay ? 'text-xs' : 'text-[11px]'} font-semibold text-zinc-100 truncate mt-1 leading-tight`}>
               {plan.title}
             </div>
             {!compact && !isDenseDay && (
               <div className="text-[9px] font-mono text-zinc-400 truncate mt-0.5">
-                {plan.methodology ? plan.methodology : tr('Početak plana', 'Plan start')} • {tr('opcije', 'options')}
+                {plan.methodology ? plan.methodology : tr('Početak plana', 'Plan start')} · {tr('opcije', 'options')}
               </div>
             )}
           </button>
@@ -990,15 +990,15 @@ const CalendarWeekRow = React.memo(function CalendarWeekRow({
     <div
       data-week-monday={weekStartStr}
       data-has-month-start={hasFirstOfMonth ? 'true' : undefined}
-      className={`grid grid-cols-8 gap-[1px] transition-all
-        ${hasFirstOfMonth && isContinuous ? 'border-t-2 border-t-zinc-700/90' : ''}
+      className={`grid grid-cols-[repeat(7,minmax(0,1fr))_minmax(118px,0.82fr)] xl:grid-cols-[repeat(7,minmax(0,1fr))_minmax(148px,0.88fr)] gap-[1px] transition-all
+        ${hasFirstOfMonth && isContinuous ? 'border-t-2 border-t-zinc-700/80' : ''}
         ${isContinuous
-          ? `shrink-0 min-h-[146px] opacity-100 ${isCurrentCalendarWeek ? 'ring-1 ring-inset ring-volt-400/45 bg-volt-400/[0.015]' : ''}`
+          ? `shrink-0 min-h-[128px] xl:min-h-[146px] opacity-100 ${isCurrentCalendarWeek ? 'ring-1 ring-inset ring-volt-400/35 bg-volt-400/[0.012]' : ''}`
           : (isSingleWeek
-              ? 'flex-1 min-h-[420px] ring-1 ring-inset ring-volt-400/35'
+              ? 'flex-1 min-h-[380px] ring-1 ring-inset ring-volt-400/30'
               : (isActive
-                  ? 'flex-[1.15] min-h-0 overflow-hidden ring-1 ring-inset ring-volt-400/35'
-                  : 'flex-1 min-h-0 overflow-hidden opacity-75 hover:opacity-95'))
+                  ? 'flex-[1.15] min-h-0 overflow-hidden ring-1 ring-inset ring-volt-400/30'
+                  : 'flex-1 min-h-0 overflow-hidden opacity-80 hover:opacity-100'))
         }`}
     >
       {days.map((dObj, di) => (
@@ -1029,8 +1029,8 @@ const CalendarWeekRow = React.memo(function CalendarWeekRow({
       ))}
 
       {/* Week summary column */}
-      <div className={`${isSingleWeek ? 'p-4' : (isThreeWeekMode ? 'p-2' : 'p-3')} min-h-0 overflow-y-auto custom-scrollbar flex flex-col justify-start border-l border-zinc-800 text-right font-mono telemetry-num
-        ${emphasizeSummary ? 'bg-zinc-900/90' : (isContinuous ? 'bg-zinc-900/60' : 'bg-zinc-950/90')}`}
+      <div className={`${isSingleWeek ? 'p-3.5' : (isThreeWeekMode ? 'p-1.5 xl:p-2' : 'p-2 xl:p-2.5')} min-h-0 overflow-y-auto custom-scrollbar flex flex-col justify-start border-l border-zinc-800/80 text-right font-mono telemetry-num
+        ${emphasizeSummary ? 'bg-zinc-900/95' : (isContinuous ? 'bg-zinc-900/60' : 'bg-zinc-950/90')}`}
       >
         <div className={isThreeWeekMode ? 'mb-1' : 'mb-2.5'}>
           {(isContinuous || isSingleWeek) && isCurrentCalendarWeek && (
@@ -2457,14 +2457,14 @@ export default function CalendarTab({ currentDate, setCurrentDate, workouts, wel
 
       {/* FIKSNO ZAGLAVLJE KALENDARA */}
       <div className="flex flex-col z-20 shrink-0 relative">
-        <div className="flex items-center justify-between px-4 py-3 short:py-1.5 border-b border-zinc-800 bg-zinc-950 relative z-50">
+        <div className="flex items-center justify-between gap-2 px-3 md:px-4 py-2 short:py-1.5 border-b border-zinc-800/80 bg-zinc-950/90 relative z-50">
         {/* Month/Year button that opens mini calendar picker */}
-        <div className="relative" ref={monthPickerRef}>
+        <div className="relative shrink-0" ref={monthPickerRef}>
           <button
             onClick={() => setShowMonthPicker(v => !v)}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-lg hover:bg-zinc-900 border border-transparent hover:border-zinc-800 transition-colors group"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg hover:bg-zinc-900 border border-transparent hover:border-zinc-800 transition-colors group"
           >
-            <span className="font-display font-bold uppercase tracking-wide text-base md:text-lg text-zinc-100">{headerLabel}</span>
+            <span className="font-sans font-semibold tracking-tight text-sm md:text-base text-zinc-100">{headerLabel}</span>
             <ChevronRight className={`w-4 h-4 text-zinc-400 group-hover:text-volt-400 transition-all duration-200 ${showMonthPicker ? 'rotate-90 text-volt-400' : 'rotate-0'}`} />
           </button>
 
@@ -2568,8 +2568,8 @@ export default function CalendarTab({ currentDate, setCurrentDate, workouts, wel
           )}
         </div>
 
-        {/* Desna grupa akcija: Cilj countdown + AI Planer + Week navigation */}
-        <div className="flex items-center flex-wrap justify-end gap-2 sm:gap-3">
+        {/* Desna grupa akcija: Cilj countdown + AI Planer + View toggle + Week navigation */}
+        <div className="flex items-center flex-wrap justify-end gap-1.5 sm:gap-2">
           {upcomingGoal && (
             <button
               type="button"
@@ -2579,11 +2579,11 @@ export default function CalendarTab({ currentDate, setCurrentDate, workouts, wel
                 'Jump to target event: {title} ({date})',
                 { title: upcomingGoal.title, date: upcomingGoal.date }
               )}
-              className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-200 text-xs transition-colors"
+              className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-850 border border-zinc-800 text-zinc-200 text-xs transition-colors"
             >
               <Trophy className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span className="font-semibold truncate max-w-[140px]">{upcomingGoal.title}</span>
-              <span className="font-mono font-bold text-amber-400">
+              <span className="font-medium truncate max-w-[130px]">{upcomingGoal.title}</span>
+              <span className="font-mono font-semibold text-amber-400">
                 {upcomingGoal.daysLeft === 0 ? tr('DANAS', 'TODAY') : `${upcomingGoal.daysLeft}d`}
               </span>
             </button>
@@ -2594,7 +2594,7 @@ export default function CalendarTab({ currentDate, setCurrentDate, workouts, wel
               type="button"
               onClick={() => onOpenAIPlanner({ openWizard: false })}
               title={tr('Otvori AI Planer treninga', 'Open AI Training Planner')}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-volt-400/15 hover:bg-volt-400/25 border border-volt-400/35 text-volt-400 text-xs font-bold transition-colors"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-volt-400/15 hover:bg-volt-400/20 border border-volt-400/30 text-volt-300 text-xs font-semibold transition-colors"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{tr('AI Planer', 'AI Planner')}</span>
@@ -2602,15 +2602,15 @@ export default function CalendarTab({ currentDate, setCurrentDate, workouts, wel
           )}
 
           {/* View mode toggle */}
-          <div className="flex items-stretch bg-zinc-900 rounded-lg p-1 border border-zinc-800 gap-0.5">
+          <div className="flex items-center bg-zinc-900 rounded-lg p-0.5 border border-zinc-800/90 gap-0.5">
             <button
               type="button"
               onClick={() => handleViewModeChange('continuous')}
               title={tr('Kontinuirani skrol kalendar (TrainerRoad stil)', 'Continuous scroll calendar (TrainerRoad style)')}
-              className={`px-2 sm:px-2.5 py-1 rounded text-[10px] sm:text-[11px] font-mono font-bold transition-colors ${
+              className={`px-2 sm:px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
                 viewMode === 'continuous'
-                  ? 'bg-volt-400/15 text-volt-400 border border-volt-400/35'
-                  : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+                  ? 'bg-zinc-800 text-zinc-100 shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
               {tr('Kontinuirano', 'Continuous')}
@@ -2619,10 +2619,10 @@ export default function CalendarTab({ currentDate, setCurrentDate, workouts, wel
               type="button"
               onClick={() => handleViewModeChange('threeWeeks')}
               title={tr('Klasični prikaz 3 tjedna', 'Classic 3-week view')}
-              className={`px-2 sm:px-2.5 py-1 rounded text-[10px] sm:text-[11px] font-mono font-bold transition-colors ${
+              className={`px-2 sm:px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
                 viewMode === 'threeWeeks'
-                  ? 'bg-volt-400/15 text-volt-400 border border-volt-400/35'
-                  : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+                  ? 'bg-zinc-800 text-zinc-100 shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
               {tr('3 Tjedna', '3 Weeks')}
@@ -2631,48 +2631,46 @@ export default function CalendarTab({ currentDate, setCurrentDate, workouts, wel
               type="button"
               onClick={() => handleViewModeChange('oneWeek')}
               title={tr('Detaljni prikaz jednog tjedna', 'Detailed single-week view')}
-              className={`px-2 sm:px-2.5 py-1 rounded text-[10px] sm:text-[11px] font-mono font-bold transition-colors ${
+              className={`px-2 sm:px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
                 viewMode === 'oneWeek'
-                  ? 'bg-volt-400/15 text-volt-400 border border-volt-400/35'
-                  : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+                  ? 'bg-zinc-800 text-zinc-100 shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
               {tr('1 Tjedan', '1 Week')}
             </button>
           </div>
 
-          {/* Week navigation */}
-          <div className="flex items-stretch bg-zinc-900 rounded-lg p-1 border border-zinc-800 gap-1">
+          {/* Week navigation (single-line compact) */}
+          <div className="flex items-center bg-zinc-900 rounded-lg p-0.5 border border-zinc-800/90">
             <button
               onClick={goWeekBack}
               title={tr('Prošli tjedan (-7 dana)', 'Previous week (-7 days)')}
-              className="px-2 py-1 hover:bg-zinc-800 rounded text-zinc-400 hover:text-zinc-100 transition-colors flex flex-col items-center justify-center gap-0.5 group/nav"
+              className="p-1.5 hover:bg-zinc-800 rounded-md text-zinc-400 hover:text-zinc-100 transition-colors"
             >
-              <ChevronLeft className="w-4 h-4" />
-              <span className="text-[8px] font-mono font-bold uppercase tracking-wider text-zinc-500 group-hover/nav:text-zinc-300 leading-none">{tr('-1 tjedan', '-1 week')}</span>
+              <ChevronLeft className="w-3.5 h-3.5" />
             </button>
             <button
               onClick={goToday}
               title={tr('Idi na današnji tjedan', 'Go to current week')}
-              className="px-3 py-1 hover:bg-zinc-800 rounded text-[11px] font-mono font-bold text-volt-400 uppercase tracking-wider transition-colors flex flex-col items-center justify-center border-x border-zinc-800/80"
+              className="px-2.5 py-1 hover:bg-zinc-800 rounded-md text-[11px] font-semibold text-volt-400 transition-colors"
             >
-              <span>{tr('Danas', 'Today')}</span>
+              {tr('Danas', 'Today')}
             </button>
             <button
               onClick={goWeekForward}
               title={tr('Sljedeći tjedan (+7 dana)', 'Next week (+7 days)')}
-              className="px-2 py-1 hover:bg-zinc-800 rounded text-zinc-400 hover:text-zinc-100 transition-colors flex flex-col items-center justify-center gap-0.5 group/nav"
+              className="p-1.5 hover:bg-zinc-800 rounded-md text-zinc-400 hover:text-zinc-100 transition-colors"
             >
-              <ChevronRight className="w-4 h-4" />
-              <span className="text-[8px] font-mono font-bold uppercase tracking-wider text-zinc-500 group-hover/nav:text-zinc-300 leading-none">{tr('+1 tjedan', '+1 week')}</span>
+              <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
       </div>
 
-        <div className="hidden md:grid grid-cols-8 border-b border-zinc-800 bg-zinc-900/95 font-mono font-bold text-[11px] text-zinc-400 uppercase tracking-[0.18em]">
-          {dayNames.map((d, i) => <div key={i} className="py-2.5 short:py-1.5 px-3 border-r border-zinc-800/80">{d}</div>)}
-          <div className="py-2.5 short:py-1.5 text-center bg-volt-400/10 text-volt-400 border-l border-zinc-800">{tr('Sažetak', 'Summary')}</div>
+        <div className="hidden md:grid grid-cols-[repeat(7,minmax(0,1fr))_minmax(118px,0.82fr)] xl:grid-cols-[repeat(7,minmax(0,1fr))_minmax(148px,0.88fr)] border-b border-zinc-800/80 bg-zinc-900/90 text-[11px] font-medium text-zinc-400 uppercase tracking-wider">
+          {dayNames.map((d, i) => <div key={i} className="py-1.5 px-2.5 border-r border-zinc-800/60">{d}</div>)}
+          <div className="py-1.5 px-2.5 text-right text-zinc-300 border-l border-zinc-800/80">{tr('Sažetak', 'Summary')}</div>
         </div>
       </div>
 

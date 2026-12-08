@@ -30,18 +30,18 @@ export default {
           dark: 'rgb(var(--accent-500) / <alpha-value>)',
           glow: 'rgb(var(--accent-400) / 0.16)',
         },
-        // CARBON GRAPHITE paleta — čisti mat karbonski tonovi bez hladne plave magle
+        // Refined Obsidian Graphite neutralna paleta — čišći slojevi površina
         zinc: {
-          950: '#09090b', // Najdublja mat karbonska baza (body)
-          900: '#111215', // Glavni cockpit paneli, sidebar, modali
-          850: '#16181d', // Povišene kartice i telemetrijski podovi
-          800: '#23252c', // Precizni 1px tehnički obrubi
-          700: '#32353f', // Aktivni obrubi i hover stanja
-          600: '#4b505d', // Prigušene oznake i skale
-          500: '#757b8a', // Tehničke labele (visoka čitljivost)
-          400: '#a0a6b5', // Sekundarni tekst
-          300: '#d0d4de', // Primarni tekst kartica
-          200: '#e7e9ef', // Svijetli brojčani prikazi
+          950: '#0a0b0e', // Najdublja podloga (canvas)
+          900: '#121318', // Glavni paneli, sidebar, modali
+          850: '#171920', // Povišene kartice i interaktivne površine
+          800: '#22252e', // Fini 1px obrubi
+          700: '#313542', // Aktivni obrubi i hover stanja
+          600: '#4b5162', // Prigušene oznake i skale
+          500: '#767d90', // Sekundarne labele (visoka čitljivost)
+          400: '#9ea5b8', // Sekundarni tekst
+          300: '#cdd2df', // Primarni tekst kartica
+          200: '#e7e9f0', // Svijetli brojčani prikazi
           100: '#f4f5f8', // Naglašeni naslovi
           50:  '#fafafa', // Vršni kontrast
         },
@@ -51,9 +51,9 @@ export default {
         'spin-flywheel': 'spin 8s linear infinite',
       },
       boxShadow: {
-        'volt-glow': '0 8px 24px -6px rgb(var(--accent-400) / var(--accent-glow-alpha, 0.28)), 0 2px 8px -2px rgb(var(--accent-400) / var(--accent-glow-sub-alpha, 0.18))',
-        'hardware': 'inset 0 1px 0 0 rgba(255, 255, 255, 0.05), 0 4px 14px -2px rgba(0, 0, 0, 0.55)',
-        'soft-card': '0 4px 12px -2px rgba(0, 0, 0, 0.45), 0 2px 6px -2px rgba(0, 0, 0, 0.35)',
+        'volt-glow': '0 6px 18px -6px rgb(var(--accent-400) / var(--accent-glow-alpha, 0.16)), 0 1px 4px -1px rgb(var(--accent-400) / var(--accent-glow-sub-alpha, 0.09))',
+        'hardware': 'inset 0 1px 0 0 rgba(255, 255, 255, 0.045), 0 4px 16px -4px rgba(0, 0, 0, 0.45)',
+        'soft-card': '0 2px 10px -2px rgba(0, 0, 0, 0.35), 0 1px 3px -1px rgba(0, 0, 0, 0.25)',
       }
     },
   },

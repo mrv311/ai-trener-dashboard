@@ -23,7 +23,7 @@ export default function ProfileTab({
   onOpenAuthModal,
   onOpenOnboarding,
   onNavigateToCalendar,
-  uiTheme = 'volt',
+  uiTheme = 'titanium',
   setUiTheme,
   uiQuietGlow = false,
   setUiQuietGlow
@@ -175,27 +175,27 @@ export default function ProfileTab({
   };
 
   return (
-    <div className="max-w-5xl mx-auto flex flex-col gap-5 animate-in fade-in h-full pb-8">
+    <div className="max-w-6xl mx-auto flex flex-col gap-5 animate-in fade-in h-full pb-8">
 
       {/* RAČUN I SINKRONIZACIJA OBLAKA BANNER */}
       {userId === 'guest' ? (
-        <div className="carbon-panel border-volt-400/30 rounded-xl p-5 md:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <div className="p-3 rounded-lg bg-volt-400/10 border border-volt-400/30 text-volt-400 shrink-0">
-              <Cloud className="w-6 h-6" />
+        <div className="carbon-panel rounded-xl p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <div className="p-2.5 rounded-lg bg-zinc-950 border border-zinc-800 text-volt-400 shrink-0">
+              <Cloud className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="font-display font-bold uppercase tracking-wide text-zinc-100 text-base">
+                <h3 className="font-sans font-semibold text-zinc-100 text-sm">
                   {tr('Način rada: Gost', 'Mode: Guest')}
                 </h3>
-                <span className="font-mono text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-zinc-950 text-zinc-400 border border-zinc-800">
-                  {tr('LOKALNA MEMORIJA', 'LOCAL STORAGE')}
+                <span className="font-mono text-[10px] font-medium px-2 py-0.5 rounded bg-zinc-950 text-zinc-400 border border-zinc-800">
+                  {tr('Lokalna memorija', 'Local Storage')}
                 </span>
               </div>
-              <p className="text-xs text-zinc-400 mt-1 max-w-xl">
+              <p className="text-xs text-zinc-400 mt-1 max-w-xl leading-relaxed">
                 {tr(
-                  'Tvoji treninzi i profil spremaju se lokalno u ovom pregledniku. Prijavi se ili registriraj mailom za trajno čuvanje i sinkronizaciju među uređajima (svi trenutni lokalni podaci bit će automatski preneseni).',
+                  'Tvoji treninzi i profil spremaju se lokalno u ovom pregledniku. Prijavi se ili registriraj za trajno čuvanje i sinkronizaciju među uređajima (lokalni podaci se automatski prenose).',
                   'Your workouts and profile are stored locally in this browser. Sign in with Intervals.icu or email to sync across devices (all local data transfers automatically).'
                 )}
               </p>
@@ -204,31 +204,32 @@ export default function ProfileTab({
           {onOpenAuthModal && (
             <button
               onClick={onOpenAuthModal}
-              className="shrink-0 flex items-center gap-2 bg-volt-400 hover:bg-volt-300 text-zinc-950 px-5 py-2.5 rounded-lg font-display font-bold uppercase tracking-wider text-xs shadow-volt-glow transition-all"
+              className="shrink-0 flex items-center gap-2 bg-volt-400 hover:bg-volt-300 text-zinc-950 px-4 py-2 rounded-lg font-semibold text-xs transition-colors"
             >
               <LogIn className="w-4 h-4" /> {tr('Prijavi se / Registriraj', 'Sign In / Sign Up')}
             </button>
           )}
         </div>
       ) : (
-        <div className="carbon-panel border-emerald-500/25 rounded-xl p-5 flex items-center justify-between gap-4">
+        <div className="carbon-panel rounded-xl p-4 md:p-5 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
-            <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 shrink-0">
+            <div className="p-2.5 rounded-lg bg-zinc-950 border border-zinc-800 text-emerald-400 shrink-0">
               <Cloud className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="font-display font-bold uppercase tracking-wide text-zinc-100 text-sm">
-                  {tr('ErgVibe Oblak Račun', 'ErgVibe Cloud Account')}
+                <h3 className="font-sans font-semibold text-zinc-100 text-sm">
+                  {tr('ErgVibe Oblak račun', 'ErgVibe Cloud Account')}
                 </h3>
-                <span className="font-mono text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">
-                  {tr('SYNC AKTIVAN', 'SYNC ACTIVE')}
+                <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                  {tr('Sync aktivan', 'Sync Active')}
                 </span>
               </div>
               <p className="text-xs text-zinc-400 mt-0.5">
                 {tr('Prijavljen:', 'Signed in:')}{' '}
-                <span className="text-zinc-200 font-mono font-bold">{userEmail || tr('Korisnik', 'User')}</span>.{' '}
-                {tr('Podaci i treninzi automatski se čuvaju u bazi.', 'Your profile and rides sync automatically to the cloud.')}
+                <span className="text-zinc-200 font-mono font-medium">{userEmail || tr('Korisnik', 'User')}</span> ·{' '}
+                {tr('Podaci i treninzi automatski se čuvaju u oblaku.', 'Your profile and rides sync automatically to the cloud.')}
               </p>
             </div>
           </div>
@@ -237,16 +238,16 @@ export default function ProfileTab({
 
       {/* STATUS INTERVALS.ICU POVEZANOSTI */}
       {intervalsConnected && (
-        <div className="carbon-panel border-volt-400/20 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
+        <div className="carbon-panel rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-3">
-            <div className="w-2.5 h-2.5 rounded-full bg-volt-400 animate-pulse shrink-0" />
+            <div className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
             <div>
-              <span className="font-bold text-zinc-200">
+              <span className="font-semibold text-zinc-100">
                 {tr('Intervals.icu je povezan', 'Intervals.icu Connected')}
               </span>
               {athleteInfo?.name && (
-                <span className="text-zinc-400 ml-1.5 font-medium">
-                  ({tr('Sportaš:', 'Athlete:')} <strong className="text-volt-400 font-mono">{athleteInfo.name}</strong>
+                <span className="text-zinc-400 ml-1.5">
+                  ({tr('Sportaš:', 'Athlete:')} <strong className="text-zinc-200 font-mono">{athleteInfo.name}</strong>
                   {athleteMetrics?.ftp && (
                     <> · {tr('FTP na ICU:', 'ICU FTP:')} <strong className="text-volt-400 font-mono">{athleteMetrics.ftp}W</strong></>
                   )})
@@ -263,25 +264,25 @@ export default function ProfileTab({
           {athleteInfo && (
             <button
               onClick={handleRefreshFromIntervals}
-              className="shrink-0 flex items-center gap-1.5 bg-zinc-900 hover:bg-zinc-800 text-volt-400 border border-volt-400/35 px-3 py-1.5 rounded-lg font-bold text-xs transition-all"
+              className="shrink-0 flex items-center gap-1.5 bg-zinc-950 hover:bg-zinc-850 text-zinc-200 border border-zinc-800 hover:border-zinc-700 px-3 py-1.5 rounded-lg font-medium text-xs transition-colors"
               title={tr('Povuci svježi FTP, težinu i puls s Intervals.icu profila', 'Pull latest FTP, weight & HR from Intervals.icu')}
             >
-              <RefreshCw className="w-3.5 h-3.5" /> {tr('Osvježi profil s Intervals.icu', 'Refresh from Intervals.icu')}
+              <RefreshCw className="w-3.5 h-3.5 text-volt-400" /> {tr('Osvježi s Intervals.icu', 'Refresh from Intervals.icu')}
             </button>
           )}
         </div>
       )}
 
       {/* ZAGLAVLJE */}
-      <div className="carbon-panel rounded-xl p-6 md:p-7 flex flex-col sm:flex-row items-start sm:items-center justify-between shrink-0 gap-5 relative overflow-hidden">
+      <div className="carbon-panel rounded-xl p-5 md:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between shrink-0 gap-5 relative overflow-hidden">
         <div className="relative z-10">
-          <div className="flex items-center gap-3 mb-1.5">
-            <div className="bg-volt-400/15 border border-volt-400/40 p-2 rounded-lg text-volt-400"><User className="w-6 h-6" /></div>
-            <h2 className="text-2xl font-display font-bold uppercase tracking-wide text-zinc-100">
-              {tr('Profil i Postavke', 'Profile & Settings')}
+          <div className="flex items-center gap-2.5 mb-1">
+            <div className="bg-zinc-950 border border-zinc-800 p-2 rounded-lg text-volt-400"><User className="w-5 h-5" /></div>
+            <h2 className="text-xl font-sans font-semibold tracking-tight text-zinc-100">
+              {tr('Profil i postavke', 'Profile & Settings')}
             </h2>
           </div>
-          <p className="text-zinc-400 font-medium max-w-xl text-sm leading-relaxed">
+          <p className="text-zinc-400 max-w-xl text-sm leading-relaxed">
             {tr(
               'Fiziološki parametri za upravljanje trenažerom, izračun zona snage, analitiku treninga i izgled telemetrije.',
               'Physiological metrics for trainer control, power & HR zones, analytics, language, and telemetry theme.'
@@ -325,7 +326,7 @@ export default function ProfileTab({
               <span>{tr('Boja Telemetrije (Vizualni Identitet)', 'Telemetry Accent Theme')}</span>
             </div>
             <span className="font-mono text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded bg-zinc-950 text-zinc-400 border border-zinc-800">
-              {tr('AKTIVNO:', 'ACTIVE:')} {UI_THEMES.find(t => t.id === uiTheme)?.name || 'Carbon & Acid Volt'}
+              {tr('AKTIVNO:', 'ACTIVE:')} {UI_THEMES.find(t => t.id === uiTheme)?.name || 'Titanium Champagne'}
             </span>
           </div>
 

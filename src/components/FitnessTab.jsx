@@ -37,10 +37,10 @@ function FilterButton({ label, value, active, onClick }) {
     <button 
       type="button"
       onClick={() => onClick(value)}
-      className={`px-3.5 py-1 rounded-md text-xs font-mono font-bold transition-all uppercase tracking-wider ${
+      className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
         active 
-          ? 'bg-volt-400 text-zinc-950 shadow-volt-glow' 
-          : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'
+          ? 'bg-zinc-800 text-zinc-100 shadow-sm' 
+          : 'text-zinc-400 hover:text-zinc-200'
       }`}
     >
       {label}
@@ -141,46 +141,58 @@ export default function FitnessTab({ wellnessData }) {
   }, []);
 
   return (
-    <div className="max-w-[1600px] mx-auto flex flex-col gap-5 short:gap-3 animate-in fade-in pb-8 short:pb-3">
+    <div className="max-w-[1600px] mx-auto flex flex-col gap-4 short:gap-3 animate-in fade-in pb-8 short:pb-3">
       
       {/* KARTICE STATUSNA FORMA */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 short:gap-3 shrink-0">
-        <div className="carbon-panel rounded-xl p-5 short:p-3.5 flex flex-col relative overflow-hidden group hover:border-sky-500/40 transition-colors">
-          <div className="absolute top-0 left-0 right-0 h-[2px] bg-sky-400" />
-          <div className="absolute top-4 right-4 opacity-10 group-hover:opacity-20 transition-opacity"><TrendingUp className="w-12 h-12 short:w-9 short:h-9 text-sky-400"/></div>
-          <div className="text-[10px] font-mono font-bold text-sky-400 uppercase tracking-[0.2em] mb-1 short:mb-0.5 flex items-center gap-1.5"><Activity className="w-3.5 h-3.5"/> Fitness · CTL</div>
-          <div className="text-4xl md:text-5xl short:text-3xl font-display font-bold telemetry-num text-zinc-100 my-1.5 short:my-0.5">{latest.Fitness}</div>
-          <div className="text-xs font-mono text-zinc-500 mt-auto">{tr('42-dnevno kronično opterećenje', '42-day chronic training load')}</div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 short:gap-2.5 shrink-0">
+        <div className="carbon-panel rounded-xl p-4 md:p-5 short:p-3.5 flex flex-col justify-between hover:border-zinc-700 transition-colors">
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <span className="text-xs font-medium text-zinc-400 flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-sky-400" />
+              Fitness · CTL
+            </span>
+            <TrendingUp className="w-4 h-4 text-zinc-600" />
+          </div>
+          <div className="text-4xl md:text-[42px] short:text-3xl font-display font-bold telemetry-num text-zinc-100 my-1.5 short:my-0.5 leading-none">{latest.Fitness}</div>
+          <div className="text-xs text-zinc-500 mt-1">{tr('42-dnevno kronično opterećenje', '42-day chronic training load')}</div>
         </div>
 
-        <div className="carbon-panel rounded-xl p-5 short:p-3.5 flex flex-col relative overflow-hidden group hover:border-purple-500/40 transition-colors">
-          <div className="absolute top-0 left-0 right-0 h-[2px] bg-purple-400" />
-          <div className="absolute top-4 right-4 opacity-10 group-hover:opacity-20 transition-opacity"><Zap className="w-12 h-12 short:w-9 short:h-9 text-purple-400"/></div>
-          <div className="text-[10px] font-mono font-bold text-purple-400 uppercase tracking-[0.2em] mb-1 short:mb-0.5 flex items-center gap-1.5"><Activity className="w-3.5 h-3.5"/> Fatigue · ATL</div>
-          <div className="text-4xl md:text-5xl short:text-3xl font-display font-bold telemetry-num text-zinc-100 my-1.5 short:my-0.5">{latest.Fatigue}</div>
-          <div className="text-xs font-mono text-zinc-500 mt-auto">{tr('7-dnevni akutni zamor', '7-day acute training load')}</div>
+        <div className="carbon-panel rounded-xl p-4 md:p-5 short:p-3.5 flex flex-col justify-between hover:border-zinc-700 transition-colors">
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <span className="text-xs font-medium text-zinc-400 flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-purple-400" />
+              Fatigue · ATL
+            </span>
+            <Zap className="w-4 h-4 text-zinc-600" />
+          </div>
+          <div className="text-4xl md:text-[42px] short:text-3xl font-display font-bold telemetry-num text-zinc-100 my-1.5 short:my-0.5 leading-none">{latest.Fatigue}</div>
+          <div className="text-xs text-zinc-500 mt-1">{tr('7-dnevni akutni zamor', '7-day acute training load')}</div>
         </div>
 
-        <div className="carbon-panel rounded-xl p-5 short:p-3.5 flex flex-col relative overflow-hidden group hover:border-volt-400/40 transition-colors">
-          <div className="absolute top-0 left-0 right-0 h-[2px] bg-volt-400" />
-          <div className="absolute top-4 right-4 opacity-10 group-hover:opacity-20 transition-opacity"><AlertTriangle className="w-12 h-12 short:w-9 short:h-9 text-volt-400"/></div>
-          <div className="text-[10px] font-mono font-bold text-volt-400 uppercase tracking-[0.2em] mb-1 short:mb-0.5 flex items-center gap-1.5"><Activity className="w-3.5 h-3.5"/> Form · TSB</div>
-          <div className={`text-4xl md:text-5xl short:text-3xl font-display font-bold telemetry-num my-1.5 short:my-0.5 ${getFormColor(latest.Form)}`}>{latest.Form > 0 ? `+${latest.Form}` : latest.Form}</div>
-          <div className="text-xs font-mono font-bold mt-auto text-zinc-400">{getFormStatus(latest.Form, tr)}</div>
+        <div className="carbon-panel rounded-xl p-4 md:p-5 short:p-3.5 flex flex-col justify-between hover:border-zinc-700 transition-colors">
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <span className="text-xs font-medium text-zinc-400 flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-volt-400" />
+              Form · TSB
+            </span>
+            <Activity className="w-4 h-4 text-zinc-600" />
+          </div>
+          <div className={`text-4xl md:text-[42px] short:text-3xl font-display font-bold telemetry-num my-1.5 short:my-0.5 leading-none ${getFormColor(latest.Form)}`}>{latest.Form > 0 ? `+${latest.Form}` : latest.Form}</div>
+          <div className="text-xs font-medium mt-1 text-zinc-400">{getFormStatus(latest.Form, tr)}</div>
         </div>
       </div>
 
       {/* GRAFIKON KARTICA */}
-      <div className="carbon-panel bg-telemetry-grid rounded-xl p-4 md:p-6 short:p-3.5 flex flex-col">
+      <div className="carbon-panel rounded-xl p-4 md:p-5 short:p-3.5 flex flex-col">
         
         {/* ZAGLAVLJE GRAFA S FILTERIMA */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-4 md:mb-6 short:mb-2.5 gap-3">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-4 short:mb-2.5 gap-3">
           <div>
-            <span className="text-[10px] font-mono font-bold uppercase tracking-[0.2em] text-volt-400">{tr('PMC TELEMETRIJA', 'PMC TELEMETRY')}</span>
-            <h3 className="text-zinc-100 font-display font-bold uppercase tracking-wide text-lg md:text-xl">Performance Management Chart</h3>
+            <h3 className="text-zinc-100 font-sans font-semibold tracking-tight text-base md:text-lg">Performance Management Chart</h3>
+            <p className="text-xs text-zinc-500 mt-0.5">{tr('Praćenje forme, zamora i projekcije sljedećih 21 dan', 'Fitness, fatigue, and 21-day form projection')}</p>
           </div>
           
-          <div className="flex items-center gap-1 bg-zinc-950 p-1 rounded-lg border border-zinc-800 w-full sm:w-auto overflow-x-auto shrink-0">
+          <div className="flex items-center gap-0.5 bg-zinc-950 p-0.5 rounded-lg border border-zinc-800/90 w-full sm:w-auto overflow-x-auto shrink-0">
             <CalendarDays className="w-3.5 h-3.5 text-zinc-500 ml-2 mr-1 shrink-0" />
             <FilterButton label="1M" value="1M" active={timeFilter === '1M'} onClick={setTimeFilter} />
             <FilterButton label="3M" value="3M" active={timeFilter === '3M'} onClick={setTimeFilter} />
@@ -190,14 +202,14 @@ export default function FitnessTab({ wellnessData }) {
         </div>
 
         {/* INTERAKTIVNA KORISNIČKA LEGENDA (Sprječava Recharts v3 Legend dispatcher crash) */}
-        <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-4 mb-4 short:mb-2 select-none font-mono">
+        <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 mb-4 short:mb-2 select-none">
           <button
             type="button"
             onClick={() => toggleLine('Fitness')}
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-bold transition-all ${
+            className={`flex items-center gap-2 px-3 py-1 rounded-lg border text-xs font-medium transition-colors ${
               visibleLines.Fitness 
-                ? 'bg-sky-500/12 border-sky-500/35 text-sky-300' 
-                : 'bg-zinc-950 border-zinc-800 text-zinc-600 line-through opacity-60 hover:opacity-80'
+                ? 'bg-zinc-950/90 border-zinc-700/90 text-zinc-200' 
+                : 'bg-zinc-950/50 border-zinc-800/70 text-zinc-600 line-through opacity-60 hover:opacity-80'
             }`}
           >
             <span className={`w-2 h-2 rounded-full ${visibleLines.Fitness ? 'bg-sky-400' : 'bg-zinc-600'}`} />
@@ -207,10 +219,10 @@ export default function FitnessTab({ wellnessData }) {
           <button
             type="button"
             onClick={() => toggleLine('Fatigue')}
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-bold transition-all ${
+            className={`flex items-center gap-2 px-3 py-1 rounded-lg border text-xs font-medium transition-colors ${
               visibleLines.Fatigue 
-                ? 'bg-purple-500/12 border-purple-500/35 text-purple-300' 
-                : 'bg-zinc-950 border-zinc-800 text-zinc-600 line-through opacity-60 hover:opacity-80'
+                ? 'bg-zinc-950/90 border-zinc-700/90 text-zinc-200' 
+                : 'bg-zinc-950/50 border-zinc-800/70 text-zinc-600 line-through opacity-60 hover:opacity-80'
             }`}
           >
             <span className={`w-2 h-2 rounded-full ${visibleLines.Fatigue ? 'bg-purple-400' : 'bg-zinc-600'}`} />
@@ -220,10 +232,10 @@ export default function FitnessTab({ wellnessData }) {
           <button
             type="button"
             onClick={() => toggleLine('Form')}
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-bold transition-all ${
+            className={`flex items-center gap-2 px-3 py-1 rounded-lg border text-xs font-medium transition-colors ${
               visibleLines.Form 
-                ? 'bg-amber-500/12 border-amber-500/35 text-amber-300' 
-                : 'bg-zinc-950 border-zinc-800 text-zinc-600 line-through opacity-60 hover:opacity-80'
+                ? 'bg-zinc-950/90 border-zinc-700/90 text-zinc-200' 
+                : 'bg-zinc-950/50 border-zinc-800/70 text-zinc-600 line-through opacity-60 hover:opacity-80'
             }`}
           >
             <span className={`w-2 h-2 rounded-full ${visibleLines.Form ? 'bg-amber-400' : 'bg-zinc-600'}`} />

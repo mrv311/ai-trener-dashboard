@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { X, Download, Activity, Heart, Zap, Clock, TrendingUp, BarChart2, Database, Pencil, Check, Loader2, Upload, Trash2, Sparkles, Dumbbell, Footprints, Waves, FileText, Image as ImageIcon, ExternalLink } from 'lucide-react';
-import { downloadActivityFitFile, getActivityStreams, updateActivityName } from '../services/intervalsApi';
+import { downloadActivityFitFile, getActivityStreams, updateActivityName, deleteActivityFromIntervals } from '../services/intervalsApi';
 import { uploadFitToStrava } from '../services/stravaService';
 import { calculateEF, calculateVI, calculateCogganMetrics, calculateAerobicDecoupling } from '../utils/performanceMetrics';
 import { exportFITFromStream, buildFitUint8ArrayFromStream } from '../utils/exportUtils';
@@ -658,37 +658,83 @@ export default function ActivityDetailModal({
   };
 
   const handleDeleteActivity = async () => {
-    if (!window.confirm(tr('Sigurno želiš obrisati ovaj trening? Ova radnja se ne može poništiti.', 'Are you sure you want to delete this workout? This action cannot be undone.'))) {
+    const icuActId = activity.matchedIntervalsActId
+      ? String(activity.matchedIntervalsActId)
+      : (!activity.isSupabase && (activity.actId || activity.id))
+        ? String(activity.actId || activity.id).replace(/^act-/, '')
+        : null;
+    const willDeleteOnIntervals = Boolean(icuActId && intervalsKey);
+
+    const confirmMsg = willDeleteOnIntervals
+      ? tr(
+          'Sigurno želiš trajno obrisati ovaj trening iz ErgVibe kalendara I s Intervals.icu? Ova radnja se ne može poništiti.',
+          'Are you sure you want to permanently delete this workout from both ErgVibe and Intervals.icu? This action cannot be undone.'
+        )
+      : tr(
+          'Sigurno želiš obrisati ovaj trening? Ova radnja se ne može poništiti.',
+          'Are you sure you want to delete this workout? This action cannot be undone.'
+        );
+
+    if (!window.confirm(confirmMsg)) {
       return;
     }
 
     setIsDeleting(true);
     try {
-      if (activity.isSupabase && activity.supabaseId) {
-        if (userId && userId !== 'guest' && !String(activity.supabaseId).startsWith('local_act_')) {
+      const targetStartMs = activity.started_at ? new Date(activity.started_at).getTime() : NaN;
+
+      // 1. Obriši iz Supabase ako je prijavljeni korisnik
+      if (userId && userId !== 'guest') {
+        if (activity.isSupabase && activity.supabaseId && !String(activity.supabaseId).startsWith('local_act_')) {
           const { error } = await supabase
             .from('completed_activities')
             .delete()
-            .eq('id', activity.supabaseId);
-
+            .eq('id', activity.supabaseId)
+            .eq('user_id', userId);
           if (error) {
             console.warn('[ActivityDetailModal] Supabase delete warning:', error);
           }
+        } else if (Number.isFinite(targetStartMs)) {
+          // Pokrij i slučaj brisanja preko local_act_ ili Intervals.icu kartice koja ima odgovarajući Supabase zapis
+          const winStart = new Date(targetStartMs - 60000).toISOString();
+          const winEnd = new Date(targetStartMs + 60000).toISOString();
+          await supabase
+            .from('completed_activities')
+            .delete()
+            .eq('user_id', userId)
+            .gte('started_at', winStart)
+            .lte('started_at', winEnd);
         }
-
-        // Ukloni i iz localStorage-a
-        try {
-          const localKey = `ai_trener_local_completed_activities_${userId || 'guest'}`;
-          const localList = JSON.parse(localStorage.getItem(localKey) || '[]');
-          const updatedLocal = localList.filter(item => String(item.id) !== String(activity.supabaseId));
-          localStorage.setItem(localKey, JSON.stringify(updatedLocal));
-        } catch (e) { }
-
-        window.dispatchEvent(new CustomEvent('activity-title-updated', { detail: { activityId: 'refresh', newTitle: '' } }));
-        onClose();
-      } else {
-        alert(tr('Samo lokalno spremljeni treninzi se mogu brisati iz ove aplikacije.', 'Only locally saved workouts can be deleted from this app.'));
       }
+
+      // 2. Ukloni iz localStorage-a (po ID-u ILI po started_at unutar ±60s kako se backup ne bi vratio!)
+      try {
+        const localKey = `ai_trener_local_completed_activities_${userId || 'guest'}`;
+        const localList = JSON.parse(localStorage.getItem(localKey) || '[]');
+        const updatedLocal = localList.filter((item) => {
+          if (activity.supabaseId != null && String(item.id) === String(activity.supabaseId)) return false;
+          if (Number.isFinite(targetStartMs) && item.started_at) {
+            const itemMs = new Date(item.started_at).getTime();
+            if (Number.isFinite(itemMs) && Math.abs(itemMs - targetStartMs) < 60000) return false;
+          }
+          return true;
+        });
+        localStorage.setItem(localKey, JSON.stringify(updatedLocal));
+      } catch (e) {
+        console.warn('[ActivityDetailModal] localStorage cleanup warning:', e);
+      }
+
+      // 3. Ako postoji povezana ili izvorna Intervals.icu aktivnost, obriši je i na Intervals.icu
+      if (willDeleteOnIntervals) {
+        try {
+          await deleteActivityFromIntervals(intervalsKey, icuActId);
+        } catch (icuErr) {
+          console.warn('[ActivityDetailModal] Intervals.icu delete warning:', icuErr);
+        }
+      }
+
+      window.dispatchEvent(new CustomEvent('activity-title-updated', { detail: { activityId: 'refresh', newTitle: '' } }));
+      onClose();
     } catch (error) {
       console.error('[ActivityDetailModal] Greška pri brisanju:', error);
       alert(tr('Greška pri brisanju: ', 'Error deleting: ') + error.message);
@@ -752,7 +798,7 @@ export default function ActivityDetailModal({
         className="carbon-panel rounded-2xl shadow-2xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[90vh] transform transition-all"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex justify-between items-center p-5 border-b border-zinc-800 bg-zinc-950">
+        <div className="flex justify-between items-center px-5 py-4 border-b border-zinc-800/90 bg-zinc-950/90">
           <div className="min-w-0 flex-1 pr-3">
             {isEditingTitle ? (
               <div className="flex items-center gap-2">
@@ -764,7 +810,7 @@ export default function ActivityDetailModal({
                   onChange={(e) => setEditTitle(e.target.value)}
                   onKeyDown={handleTitleKeyDown}
                   disabled={isSavingTitle}
-                  className="text-xl font-display font-bold uppercase tracking-wide text-zinc-100 bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-1 outline-none focus:border-volt-400 transition-all w-full"
+                  className="text-lg font-sans font-semibold tracking-tight text-zinc-100 bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-1 outline-none focus:border-zinc-500 transition-colors w-full"
                 />
                 <button
                   onMouseDown={(e) => e.preventDefault()}
@@ -786,7 +832,7 @@ export default function ActivityDetailModal({
               </div>
             ) : (
               <h2
-                className="text-xl font-display font-bold uppercase tracking-wide text-zinc-100 leading-tight flex items-center gap-2 group/title cursor-pointer hover:text-volt-400 transition-colors"
+                className="text-lg md:text-xl font-sans font-semibold tracking-tight text-zinc-100 leading-tight flex items-center gap-2 group/title cursor-pointer hover:text-volt-300 transition-colors"
                 onClick={handleStartEditTitle}
                 title={tr('Klikni za promjenu naziva', 'Click to rename')}
               >
@@ -798,15 +844,15 @@ export default function ActivityDetailModal({
             <div className="flex items-center gap-2 mt-1 flex-wrap">
               <p className="text-xs font-mono text-zinc-400">{activity.date}</p>
               {isNonCycling && (
-                <span className={`text-[9px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded border ${
-                  isStrength ? 'bg-violet-500/15 text-violet-300 border-violet-500/30' : 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+                <span className={`text-[10px] font-medium px-2 py-0.5 rounded border ${
+                  isStrength ? 'bg-violet-500/10 text-violet-300 border-violet-500/25' : 'bg-sky-500/10 text-sky-300 border-sky-500/25'
                 }`}>
                   {getSportLabel(sportKind, lang)}
                 </span>
               )}
               {dataSource && (
-                <span className={`text-[9px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded border ${dataSource === 'supabase' ? 'bg-violet-500/10 text-violet-300 border-violet-500/25' : 'bg-sky-500/10 text-sky-300 border-sky-500/25'}`}>
-                  {dataSource === 'supabase' ? tr('LOKALNA TELEMETRIJA', 'LOCAL TELEMETRY') : 'INTERVALS.ICU'}
+                <span className="text-[10px] font-mono font-medium px-2 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-zinc-800">
+                  {dataSource === 'supabase' ? tr('Lokalna telemetrija', 'Local Telemetry') : 'Intervals.icu'}
                 </span>
               )}
             </div>
@@ -815,7 +861,7 @@ export default function ActivityDetailModal({
             <button
               type="button"
               onClick={() => aiSectionRef.current?.scrollIntoView({ behavior: 'smooth' })}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-mono font-bold uppercase tracking-wider bg-volt-400/12 hover:bg-volt-400/25 text-volt-400 border border-volt-400/35 transition-all"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-volt-400/15 hover:bg-volt-400/20 text-volt-300 border border-volt-400/30 transition-colors"
               title={tr('Skoči na AI analizu treninga', 'Jump to AI workout analysis')}
             >
               <Sparkles className="w-3.5 h-3.5" />
@@ -827,7 +873,7 @@ export default function ActivityDetailModal({
               aria-label={tr('Zatvori', 'Close')}
               className="p-2 text-zinc-400 hover:text-white bg-zinc-900 hover:bg-zinc-800 rounded-lg transition-colors border border-zinc-800"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -1180,8 +1226,8 @@ export default function ActivityDetailModal({
 
         <div className="flex flex-wrap justify-between p-4 px-5 border-t border-zinc-800 bg-zinc-950 gap-2.5">
           <div className="flex gap-2">
-            {/* Brisanje (samo za Supabase aktivnosti) */}
-            {activity.isSupabase && (
+            {/* Brisanje (Supabase + povezani/izvorni Intervals.icu) */}
+            {(activity.isSupabase || Boolean(intervalsKey && (activity.actId || activity.id))) && (
               <button
                 onClick={handleDeleteActivity}
                 disabled={isDeleting}

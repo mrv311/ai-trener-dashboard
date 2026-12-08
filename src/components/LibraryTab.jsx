@@ -666,28 +666,28 @@ export default function LibraryTab({ onSelectWorkout, onScheduleWorkout, ftp = 2
   };
 
   return (
-    <div className="max-w-6xl mx-auto flex flex-col gap-5 animate-in fade-in pb-20 md:pb-4">
+    <div className="max-w-[1440px] mx-auto flex flex-col gap-5 animate-in fade-in pb-20 md:pb-4">
       {/* ZAGLAVLJE S PRETRAGOM I AKCIJAMA */}
       <div className="carbon-panel rounded-xl p-4 md:p-5 flex flex-col gap-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[10px] font-mono font-bold uppercase tracking-[0.2em] text-volt-400">
-                {tr(
-                  'STRUKTURIRANI RECEPTI · {pub} JAVNIH · {priv} MOJIH',
-                  'STRUCTURED WORKOUTS · {pub} PUBLIC · {priv} MY WORKOUTS',
-                  { pub: publicWorkouts.length, priv: privateWorkouts.length }
-                )}
-              </span>
+              <h2 className="text-lg md:text-xl font-sans font-semibold tracking-tight text-zinc-100 flex items-center gap-2">
+                <Database className="text-volt-400 w-5 h-5" /> {tr('Knjižnica treninga', 'Workout Library')}
+              </h2>
               {isAdmin && (
-                <span className="inline-flex items-center gap-1 text-[9px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-400/15 text-amber-300 border border-amber-400/35">
+                <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-md bg-amber-400/15 text-amber-300 border border-amber-400/30">
                   <ShieldCheck className="w-3 h-3" /> {tr('Admin Mod', 'Admin Mode')}
                 </span>
               )}
             </div>
-            <h2 className="text-2xl font-display font-bold uppercase tracking-wide text-zinc-100 flex items-center gap-2.5 mt-0.5">
-              <Database className="text-volt-400 w-5 h-5" /> {tr('Knjižnica Treninga', 'Workout Library')}
-            </h2>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              {tr(
+                '{pub} javnih i {priv} osobnih strukturiranih treninga',
+                '{pub} public and {priv} personal structured workouts',
+                { pub: publicWorkouts.length, priv: privateWorkouts.length }
+              )}
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
@@ -698,7 +698,7 @@ export default function LibraryTab({ onSelectWorkout, onScheduleWorkout, ftp = 2
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={tr('Pretraži trening ili opis...', 'Search workout or description...')}
-                className="w-full bg-zinc-950 border border-zinc-800 focus:border-volt-400 rounded-lg pl-9 pr-8 py-2 text-xs font-medium text-zinc-100 placeholder-zinc-600 outline-none transition-colors"
+                className="w-full bg-zinc-950 border border-zinc-800 focus:border-zinc-600 rounded-lg pl-9 pr-8 py-2 text-xs font-medium text-zinc-100 placeholder-zinc-500 outline-none transition-colors"
               />
               {searchQuery && (
                 <button
@@ -715,7 +715,7 @@ export default function LibraryTab({ onSelectWorkout, onScheduleWorkout, ftp = 2
             <button
               type="button"
               onClick={() => setShowGeneratorModal(true)}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-zinc-950 hover:bg-zinc-900 border border-zinc-800 hover:border-volt-400/50 text-zinc-100 font-mono font-bold text-xs uppercase tracking-wider rounded-lg transition-all"
+              className="flex items-center gap-1.5 px-3 py-2 bg-zinc-950 hover:bg-zinc-850 border border-zinc-800 hover:border-zinc-700 text-zinc-200 font-medium text-xs rounded-lg transition-colors"
             >
               <Sparkles className="w-3.5 h-3.5 text-volt-400" />
               <span className="hidden sm:inline">{tr('Generator', 'Generator')}</span>
@@ -723,7 +723,7 @@ export default function LibraryTab({ onSelectWorkout, onScheduleWorkout, ftp = 2
 
             <label
               title={tr('Uvezeni .ZWO/.ERG treninzi spremaju se privatno u Moje Treninge', 'Imported .ZWO/.ERG workouts are saved privately to My Workouts')}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-volt-400 hover:bg-volt-300 text-zinc-950 font-mono font-bold text-xs uppercase tracking-wider rounded-lg cursor-pointer transition-all shadow-volt-glow"
+              className="flex items-center gap-1.5 px-3 py-2 bg-volt-400 hover:bg-volt-300 text-zinc-950 font-semibold text-xs rounded-lg cursor-pointer transition-colors"
             >
               {isUploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UploadCloud className="w-3.5 h-3.5" />}
               <span className="hidden sm:inline">{isUploading ? tr('Uvoz...', 'Importing...') : tr('Uvezi ZWO/ERG', 'Import ZWO/ERG')}</span>
@@ -736,7 +736,7 @@ export default function LibraryTab({ onSelectWorkout, onScheduleWorkout, ftp = 2
               onClick={fetchWorkouts}
               disabled={loading || isUploading}
               title={tr('Osvježi knjižnicu', 'Refresh library')}
-              className="p-2 bg-zinc-950 border border-zinc-800 rounded-lg text-zinc-400 hover:text-volt-400 hover:border-zinc-700 transition-colors disabled:opacity-50"
+              className="p-2 bg-zinc-950 border border-zinc-800 rounded-lg text-zinc-400 hover:text-zinc-100 hover:border-zinc-700 transition-colors disabled:opacity-50"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-volt-400' : ''}`} />
             </button>
@@ -745,19 +745,19 @@ export default function LibraryTab({ onSelectWorkout, onScheduleWorkout, ftp = 2
 
         {/* PREKIDAČ JAVNI KATALOG vs. MOJI PRIVATNI TRENINZI */}
         <div className="pt-3 border-t border-zinc-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="inline-flex items-center gap-1.5 p-1 rounded-xl bg-zinc-950 border border-zinc-800 self-start">
+          <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-zinc-950 border border-zinc-800/90 self-start">
             <button
               type="button"
               onClick={() => handleScopeChange('public')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-bold uppercase tracking-wider transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                 libraryScope === 'public'
-                  ? 'bg-volt-400 text-zinc-950 shadow-volt-glow'
-                  : 'text-zinc-400 hover:text-zinc-100'
+                  ? 'bg-zinc-800 text-zinc-100 shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              <Globe className="w-3.5 h-3.5" />
+              <Globe className={`w-3.5 h-3.5 ${libraryScope === 'public' ? 'text-volt-400' : 'text-zinc-500'}`} />
               <span>{tr('ErgVibe Katalog', 'ErgVibe Catalog')}</span>
-              <span className={`text-[10px] px-1.5 rounded-full ${libraryScope === 'public' ? 'bg-zinc-950/20 text-zinc-950' : 'bg-zinc-800 text-zinc-400'}`}>
+              <span className={`font-mono text-[10px] px-1.5 py-0.5 rounded ${libraryScope === 'public' ? 'bg-zinc-900 text-zinc-200' : 'bg-zinc-900/70 text-zinc-500'}`}>
                 {publicWorkouts.length}
               </span>
             </button>
@@ -765,15 +765,15 @@ export default function LibraryTab({ onSelectWorkout, onScheduleWorkout, ftp = 2
             <button
               type="button"
               onClick={() => handleScopeChange('private')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-bold uppercase tracking-wider transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                 libraryScope === 'private'
-                  ? 'bg-sky-400 text-zinc-950'
-                  : 'text-zinc-400 hover:text-zinc-100'
+                  ? 'bg-zinc-800 text-zinc-100 shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              <Lock className="w-3.5 h-3.5" />
-              <span>{tr('Moji Treninzi', 'My Workouts')}</span>
-              <span className={`text-[10px] px-1.5 rounded-full ${libraryScope === 'private' ? 'bg-zinc-950/20 text-zinc-950' : 'bg-zinc-800 text-zinc-400'}`}>
+              <Lock className={`w-3.5 h-3.5 ${libraryScope === 'private' ? 'text-sky-400' : 'text-zinc-500'}`} />
+              <span>{tr('Moji treninzi', 'My Workouts')}</span>
+              <span className={`font-mono text-[10px] px-1.5 py-0.5 rounded ${libraryScope === 'private' ? 'bg-zinc-900 text-zinc-200' : 'bg-zinc-900/70 text-zinc-500'}`}>
                 {privateWorkouts.length}
               </span>
             </button>
@@ -1047,9 +1047,9 @@ export default function LibraryTab({ onSelectWorkout, onScheduleWorkout, ftp = 2
                 </div>
 
                 {/* VREMENSKI FILTERI (DURATION CHIPS) */}
-                <div className="pt-2.5 border-t border-zinc-800/80 flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 custom-scrollbar">
-                  <span className="text-[10px] font-mono font-bold uppercase text-zinc-500 tracking-wider flex items-center gap-1 shrink-0 mr-1">
-                    <Timer className="w-3 h-3 text-volt-400" /> {tr('Trajanje:', 'Duration:')}
+                <div className="pt-2.5 border-t border-zinc-800/80 flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 custom-scrollbar">
+                  <span className="text-[11px] font-medium text-zinc-500 flex items-center gap-1 shrink-0 mr-1">
+                    <Timer className="w-3.5 h-3.5 text-zinc-400" /> {tr('Trajanje:', 'Duration:')}
                   </span>
                   {DURATION_CHIPS.map(chip => {
                     const count = activeDurationCounts[chip.id] || 0;
@@ -1059,14 +1059,14 @@ export default function LibraryTab({ onSelectWorkout, onScheduleWorkout, ftp = 2
                         key={chip.id}
                         type="button"
                         onClick={() => setDurationFilter(chip.id)}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-mono font-medium whitespace-nowrap transition-all flex items-center gap-1.5 ${
+                        className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-colors flex items-center gap-1.5 border ${
                           isActive
-                            ? 'bg-volt-400 text-zinc-950 font-bold shadow-volt-glow/20'
-                            : 'bg-zinc-950 hover:bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-zinc-100'
+                            ? 'bg-zinc-800 text-zinc-100 border-zinc-700'
+                            : 'bg-zinc-950/70 hover:bg-zinc-900 border-zinc-800/80 text-zinc-400 hover:text-zinc-200'
                         }`}
                       >
                         <span>{tr(chip.labelHr, chip.labelEn)}</span>
-                        <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${isActive ? 'bg-zinc-950/20 text-zinc-950' : 'bg-zinc-800 text-zinc-400'}`}>
+                        <span className={`font-mono text-[10px] px-1.5 py-0.5 rounded ${isActive ? 'bg-zinc-900 text-volt-300' : 'bg-zinc-900/70 text-zinc-500'}`}>
                           {count}
                         </span>
                       </button>
@@ -1078,7 +1078,7 @@ export default function LibraryTab({ onSelectWorkout, onScheduleWorkout, ftp = 2
               {/* KARTICE TRENINGA */}
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                 {displayWorkouts.length === 0 ? (
-                  <div className="col-span-full py-16 text-center text-zinc-500 font-mono text-xs carbon-panel rounded-xl flex flex-col items-center gap-2">
+                  <div className="col-span-full py-16 text-center text-zinc-500 text-xs carbon-panel rounded-xl flex flex-col items-center gap-2">
                     <Database className="w-8 h-8 text-zinc-700" />
                     <span>{tr('Nema treninga koji odgovaraju odabranim kriterijima.', 'No workouts match the selected criteria.')}</span>
                     <button
@@ -1086,7 +1086,7 @@ export default function LibraryTab({ onSelectWorkout, onScheduleWorkout, ftp = 2
                         setDurationFilter('all');
                         setSearchQuery('');
                       }}
-                      className="mt-2 px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-volt-400 hover:border-volt-400/50 text-xs font-bold font-mono uppercase"
+                      className="mt-2 px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-volt-400 hover:border-zinc-700 text-xs font-medium"
                     >
                       {tr('Poništi filtere', 'Reset filters')}
                     </button>
@@ -1102,7 +1102,7 @@ export default function LibraryTab({ onSelectWorkout, onScheduleWorkout, ftp = 2
                       <div
                         key={workout.id}
                         onClick={() => setSelectedDetailWorkout(workout)}
-                        className="carbon-panel rounded-xl p-4 hover:border-volt-400/50 transition-all group/card flex flex-col h-full relative overflow-hidden cursor-pointer"
+                        className="carbon-panel rounded-xl p-4 hover:border-zinc-700 transition-colors group/card flex flex-col h-full relative overflow-hidden cursor-pointer"
                       >
                         <div className={`absolute top-0 left-0 right-0 h-[2px] ${catMeta.topBar}`} />
                         <div className="flex justify-between items-start gap-2 mb-2 relative z-10 w-full">
@@ -1152,22 +1152,22 @@ export default function LibraryTab({ onSelectWorkout, onScheduleWorkout, ftp = 2
                               <div className="min-w-0 flex-1">
                                 <div className="flex flex-wrap items-center gap-1.5 mb-1">
                                   {!activeFolder && workout.category && (
-                                    <span className={`inline-block text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border ${catMeta.badge}`}>
+                                    <span className={`inline-block text-[9px] font-mono font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded border ${catMeta.badge}`}>
                                       {tCat(normalizeCategory(workout.category))}
                                     </span>
                                   )}
                                   {isPriv && (
-                                    <span className="inline-flex items-center gap-1 text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/30 text-sky-300">
+                                    <span className="inline-flex items-center gap-1 text-[9px] font-mono font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/30 text-sky-300">
                                       <Lock className="w-2.5 h-2.5" /> {workout.isLocalOnly ? tr('Lokalno', 'Local') : tr('Moj', 'Mine')}
                                     </span>
                                   )}
                                   {isClassicWorkout(workout) && (
-                                    <span className="inline-flex items-center gap-1 text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-400/15 border border-amber-400/30 text-amber-300">
+                                    <span className="inline-flex items-center gap-1 text-[9px] font-mono font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-400/15 border border-amber-400/30 text-amber-300">
                                       <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" /> {tr('Klasik', 'Classic')}
                                     </span>
                                   )}
                                 </div>
-                                <h3 className="text-base font-display font-bold uppercase tracking-wide text-zinc-100 group-hover/card:text-volt-400 transition-colors leading-snug line-clamp-2">
+                                <h3 className="text-[15px] font-sans font-semibold text-zinc-100 group-hover/card:text-volt-300 transition-colors leading-snug line-clamp-2">
                                   {workout.title}
                                 </h3>
                               </div>

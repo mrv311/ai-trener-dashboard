@@ -330,7 +330,11 @@ function drawCanvasHudFrame(ctx, props) {
   ctx.textAlign = 'left';
 
   ctx.fillStyle = props.isPlaying ? '#e4e4e7' : '#f59e0b';
-  ctx.fillText(props.isFinished ? 'SESSION COMPLETE' : props.isPlaying ? 'LIVE TELEMETRY' : 'PAUSED', 28, 418);
+  ctx.fillText(
+    props.isFinished ? 'SESSION COMPLETE' : props.isPlaying ? 'LIVE TELEMETRY' : props.isAutoPaused ? 'AUTO-PAUSED' : 'PAUSED',
+    28,
+    418
+  );
 }
 
 export function useTrainerMiniHud(hudProps) {
@@ -751,6 +755,7 @@ export function useTrainerMiniHud(hudProps) {
     hudProps.totalDuration,
     hudProps.progressPercent,
     hudProps.isPlaying,
+    hudProps.isAutoPaused,
     hudProps.isFinished,
     hudProps.controlMode,
     hudProps.ergIntensity,
@@ -795,6 +800,7 @@ function MiniHudView({ pipState, ...props }) {
   const { tr } = useI18n();
   const {
     isPlaying,
+    isAutoPaused,
     isFinished,
     summaryStats,
     displayPower,
@@ -1113,7 +1119,9 @@ function MiniHudView({ pipState, ...props }) {
                 </span>
                 <span
                   className={`font-bold shrink-0 ${
-                    !isPlaying && displayPower === 0
+                    isAutoPaused && !isPlaying
+                      ? 'text-amber-400 animate-pulse'
+                      : !isPlaying && displayPower === 0
                       ? 'text-zinc-500'
                       : targetMeta.isLocked
                       ? 'text-volt-400'
@@ -1122,7 +1130,9 @@ function MiniHudView({ pipState, ...props }) {
                       : 'text-rose-400'
                   }`}
                 >
-                  {!isPlaying && displayPower === 0
+                  {isAutoPaused && !isPlaying
+                    ? 'AUTO-PAUSE'
+                    : !isPlaying && displayPower === 0
                     ? 'READY'
                     : targetMeta.isLocked
                     ? `Δ ${targetMeta.powerDelta > 0 ? '+' : ''}${targetMeta.powerDelta}W`
@@ -1296,6 +1306,7 @@ function DesktopMinimalHudBar({ pipState, ...props }) {
   const { tr } = useI18n();
   const {
     isPlaying,
+    isAutoPaused,
     isFinished,
     summaryStats,
     displayPower,
@@ -1428,7 +1439,9 @@ function DesktopMinimalHudBar({ pipState, ...props }) {
                     </span>
                     <span
                       className={`font-bold shrink-0 ${
-                        !isPlaying && displayPower === 0
+                        isAutoPaused && !isPlaying
+                          ? 'text-amber-400 animate-pulse'
+                          : !isPlaying && displayPower === 0
                           ? 'text-zinc-500'
                           : targetMeta.isLocked
                           ? 'text-volt-400'
@@ -1437,7 +1450,9 @@ function DesktopMinimalHudBar({ pipState, ...props }) {
                           : 'text-rose-400'
                       }`}
                     >
-                      {!isPlaying && displayPower === 0
+                      {isAutoPaused && !isPlaying
+                        ? 'AUTO-PAUSE'
+                        : !isPlaying && displayPower === 0
                         ? 'RDY'
                         : `${targetMeta.powerDelta > 0 ? '+' : ''}${targetMeta.powerDelta}W`}
                     </span>

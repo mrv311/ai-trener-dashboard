@@ -543,27 +543,27 @@ export default function WorkoutEditorModal({ workout, isOpen, onClose, onSave, i
         onClick={(e) => e.stopPropagation()}
       >
         {/* ============ HEADER ============ */}
-        <div className="flex justify-between items-start px-5 py-4 border-b border-zinc-800 bg-zinc-950" onKeyDown={e => e.stopPropagation()}>
+        <div className="flex justify-between items-start px-5 py-4 border-b border-zinc-800/90 bg-zinc-950/90" onKeyDown={e => e.stopPropagation()}>
           <div className="flex flex-col gap-1.5 min-w-0 flex-1 pr-3">
             <div className="flex flex-wrap items-center gap-2">
-              <span className={`inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded border ${
+              <span className={`inline-flex items-center gap-1.5 text-[10px] font-medium px-2 py-0.5 rounded border ${
                 isStrength
-                  ? 'bg-violet-500/15 text-violet-300 border-violet-500/30'
+                  ? 'bg-violet-500/10 text-violet-300 border-violet-500/25'
                   : isNonCycling
-                  ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
-                  : 'bg-volt-400/10 text-volt-400 border-volt-400/25'
+                  ? 'bg-sky-500/10 text-sky-300 border-sky-500/25'
+                  : 'bg-zinc-900 text-zinc-300 border-zinc-800'
               }`}>
-                {renderEditorSportIcon(effectiveSportKind, 'w-3 h-3')}
+                {renderEditorSportIcon(effectiveSportKind, `w-3 h-3 ${isStrength ? 'text-violet-400' : isNonCycling ? 'text-sky-400' : 'text-volt-400'}`)}
                 {getSportLabel(effectiveSportKind, lang)}
               </span>
 
               {canSwitchSport && mode === 'edit' && (
-                <div className="inline-flex items-center bg-zinc-900 border border-zinc-800 rounded-lg p-0.5 text-[10px] font-mono font-bold">
+                <div className="inline-flex items-center bg-zinc-900 border border-zinc-800 rounded-lg p-0.5 text-[11px] font-medium">
                   <button
                     type="button"
                     onClick={() => handleSwitchSport('ride')}
-                    className={`px-2 py-0.5 rounded-md transition-colors ${
-                      !isNonCycling ? 'bg-volt-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'
+                    className={`px-2.5 py-0.5 rounded-md transition-colors ${
+                      !isNonCycling ? 'bg-zinc-800 text-zinc-100 shadow-sm' : 'text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
                     {tr('Bicikl', 'Cycling')}
@@ -571,8 +571,8 @@ export default function WorkoutEditorModal({ workout, isOpen, onClose, onSave, i
                   <button
                     type="button"
                     onClick={() => handleSwitchSport('strength')}
-                    className={`px-2 py-0.5 rounded-md transition-colors ${
-                      isStrength ? 'bg-violet-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'
+                    className={`px-2.5 py-0.5 rounded-md transition-colors ${
+                      isStrength ? 'bg-zinc-800 text-zinc-100 shadow-sm' : 'text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
                     {tr('Trening snage', 'Strength Training')}
@@ -586,13 +586,13 @@ export default function WorkoutEditorModal({ workout, isOpen, onClose, onSave, i
                 type="text"
                 value={title}
                 onChange={e => setTitle(e.target.value)}
-                className="bg-zinc-900 border border-zinc-700 focus:border-volt-400 rounded-lg px-2.5 py-1 outline-none w-full max-w-md text-lg md:text-xl font-display font-bold uppercase tracking-wide text-zinc-100"
+                className="bg-zinc-900 border border-zinc-700 focus:border-zinc-500 rounded-lg px-2.5 py-1 outline-none w-full max-w-md text-lg font-sans font-semibold tracking-tight text-zinc-100"
                 placeholder={isStrength
                   ? tr('Naziv treninga snage (npr. Teretana — noge & core)', 'Strength workout name (e.g. Gym — Legs & Core)')
                   : tr('Naziv treninga...', 'Workout title...')}
               />
             ) : (
-              <h1 className="text-lg md:text-xl font-display font-bold uppercase tracking-wide text-zinc-100 truncate">
+              <h1 className="text-lg md:text-xl font-sans font-semibold tracking-tight text-zinc-100 truncate">
                 {title || workout.name || tr('Bez naziva', 'Untitled')}
               </h1>
             )}
@@ -604,13 +604,13 @@ export default function WorkoutEditorModal({ workout, isOpen, onClose, onSave, i
           {/* Header statistike */}
           <div className="hidden sm:flex items-center gap-6 mx-4 shrink-0 font-mono telemetry-num">
             <div className="text-center">
-              <div className="text-zinc-500 font-bold uppercase text-[9px] tracking-widest">{tr('Trajanje', 'Duration')}</div>
+              <div className="text-zinc-500 font-medium uppercase text-[10px] tracking-wider">{tr('Trajanje', 'Duration')}</div>
               <div className="text-zinc-100 font-bold text-sm leading-tight">
                 {totalSecs > 0 ? formatDurSec(totalSecs) : '-'}
               </div>
             </div>
             <div className="text-center">
-              <div className="text-zinc-500 font-bold uppercase text-[9px] tracking-widest">
+              <div className="text-zinc-500 font-medium uppercase text-[10px] tracking-wider">
                 {isNonCycling ? tr('Proc. TSS', 'Est. TSS') : tr('TSS Load', 'TSS Load')}
               </div>
               <div className={`font-bold text-sm leading-tight ${isStrength ? 'text-violet-300' : 'text-volt-400'}`}>
@@ -619,7 +619,7 @@ export default function WorkoutEditorModal({ workout, isOpen, onClose, onSave, i
             </div>
             {!isNonCycling && (
               <div className="text-center">
-                <div className="text-zinc-500 font-bold uppercase text-[9px] tracking-widest">{tr('Intenzitet', 'Intensity')}</div>
+                <div className="text-zinc-500 font-medium uppercase text-[10px] tracking-wider">{tr('Intenzitet', 'Intensity')}</div>
                 <div className="text-zinc-100 font-bold text-sm leading-tight">{intensityPct > 0 ? `${intensityPct}%` : '-'}</div>
               </div>
             )}

@@ -7,7 +7,7 @@ import React from 'react';
 export default function BrandLogo({
   size = 40,
   spinning = false,
-  accentColor = 'var(--accent-hex, #a3e635)',
+  accentColor = 'var(--accent-hex, #d6b26e)',
   className = '',
 }) {
   return (

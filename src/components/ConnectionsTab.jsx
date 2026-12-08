@@ -108,13 +108,13 @@ export default function ConnectionsTab({
   };
 
   return (
-    <div className="max-w-5xl mx-auto carbon-panel rounded-xl animate-in fade-in flex flex-col p-6 md:p-8 mb-8 relative overflow-hidden">
+    <div className="max-w-6xl mx-auto carbon-panel rounded-xl animate-in fade-in flex flex-col p-6 md:p-8 mb-8 relative overflow-hidden">
 
-      <div className="mb-8 border-b border-zinc-800/80 pb-6 relative z-10">
-        <h2 className="text-xl md:text-2xl font-display font-bold uppercase tracking-wide text-zinc-100 flex items-center gap-2.5">
+      <div className="mb-6 border-b border-zinc-800/80 pb-5 relative z-10">
+        <h2 className="text-xl font-sans font-semibold tracking-tight text-zinc-100 flex items-center gap-2.5">
           {tr('Način rada i vanjske veze', 'Operating Mode & External Connections')}
         </h2>
-        <p className="text-zinc-400 text-sm mt-2 leading-relaxed max-w-2xl">
+        <p className="text-zinc-400 text-sm mt-1.5 leading-relaxed max-w-2xl">
           {tr(
             'ErgVibe radi potpuno samostalno bez obaveznih vanjskih računa. Povezivanje sa Stravom (jednosmjerni upload) i platformom Intervals.icu je opcionalno.',
             'ErgVibe works completely standalone with no required third-party accounts. Connecting Strava (one-way upload) or Intervals.icu is optional.'
@@ -122,24 +122,24 @@ export default function ConnectionsTab({
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 relative z-10 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 relative z-10 items-start">
 
         {/* 1. Samostalni način rada & .FIT Izvoz */}
-        <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-6 flex flex-col gap-4 relative overflow-hidden">
+        <div className="bg-zinc-950/80 border border-zinc-800/90 rounded-xl p-5 flex flex-col gap-4 relative overflow-hidden">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-lg bg-volt-400/10 border border-volt-400/25 text-volt-400">
+              <div className="p-2.5 rounded-lg bg-zinc-900 border border-zinc-800 text-volt-400">
                 <HardDriveDownload className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-display font-bold uppercase tracking-wide text-zinc-100 text-base">
+                <h3 className="font-sans font-semibold text-zinc-100 text-base">
                   {tr('Samostalan način rada', 'Standalone Mode')}
                 </h3>
-                <span className="text-[11px] text-zinc-500">{tr('Direktan izvoz treninga', 'Direct workout export')}</span>
+                <span className="text-xs text-zinc-500">{tr('Direktan izvoz treninga', 'Direct workout export')}</span>
               </div>
             </div>
-            <span className="px-2.5 py-1 rounded font-mono text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-400 border border-emerald-500/25 flex items-center gap-1 shrink-0">
-              <ShieldCheck className="w-3 h-3" /> {tr('UVIJEK AKTIVAN', 'ALWAYS ACTIVE')}
+            <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1 shrink-0">
+              <ShieldCheck className="w-3 h-3" /> {tr('Uvijek aktivan', 'Always Active')}
             </span>
           </div>
 
@@ -150,32 +150,32 @@ export default function ConnectionsTab({
             )}
           </p>
 
-          <div className="grid grid-cols-2 gap-2 text-xs font-semibold text-zinc-300">
-            <div className="bg-zinc-900 border border-zinc-800 p-2.5 rounded-lg flex items-center gap-2">
+          <div className="grid grid-cols-2 gap-2 text-xs font-medium text-zinc-300">
+            <div className="bg-zinc-900/90 border border-zinc-800/80 p-2.5 rounded-lg flex items-center gap-2">
               <Check className="w-3.5 h-3.5 text-volt-400 shrink-0" /> Garmin Connect
             </div>
-            <div className="bg-zinc-900 border border-zinc-800 p-2.5 rounded-lg flex items-center gap-2">
+            <div className="bg-zinc-900/90 border border-zinc-800/80 p-2.5 rounded-lg flex items-center gap-2">
               <Check className="w-3.5 h-3.5 text-volt-400 shrink-0" /> Strava
             </div>
-            <div className="bg-zinc-900 border border-zinc-800 p-2.5 rounded-lg flex items-center gap-2">
+            <div className="bg-zinc-900/90 border border-zinc-800/80 p-2.5 rounded-lg flex items-center gap-2">
               <Check className="w-3.5 h-3.5 text-volt-400 shrink-0" /> TrainingPeaks
             </div>
-            <div className="bg-zinc-900 border border-zinc-800 p-2.5 rounded-lg flex items-center gap-2">
+            <div className="bg-zinc-900/90 border border-zinc-800/80 p-2.5 rounded-lg flex items-center gap-2">
               <Check className="w-3.5 h-3.5 text-volt-400 shrink-0" /> {tr('Bilo koji analizator', 'Any analytics platform')}
             </div>
           </div>
         </div>
 
         {/* 2. Intervals.icu sinkronizacija */}
-        <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-6 flex flex-col gap-4 relative overflow-hidden">
+        <div className="bg-zinc-950/80 border border-zinc-800/90 rounded-xl p-5 flex flex-col gap-4 relative overflow-hidden">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/25 text-amber-400">
+              <div className="p-2.5 rounded-lg bg-zinc-900 border border-zinc-800 text-amber-400">
                 <LinkIcon className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-display font-bold uppercase tracking-wide text-zinc-100 text-base">Intervals.icu</h3>
-                <span className="text-[11px] text-zinc-500">
+                <h3 className="font-sans font-semibold text-zinc-100 text-base">Intervals.icu</h3>
+                <span className="text-xs text-zinc-500">
                   {tr('Automatski kalendar i upload vožnji', 'Auto calendar sync & ride uploads')}
                 </span>
               </div>

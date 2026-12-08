@@ -1,14 +1,15 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { Bluetooth, BluetoothConnected, Heart, Zap, Play, Pause, Square, FastForward, Plus, Minus, Settings2, Award, UploadCloud, CheckCircle2, Activity, X, Gamepad2, Radio, ArrowUpDown, RotateCcw, Battery, Maximize2, Minimize2, PictureInPicture2, Loader2, AlertCircle, FileText, Copy, Trash2, Search, ShieldCheck } from 'lucide-react';
+import { Bluetooth, BluetoothConnected, Heart, Zap, Play, Pause, Square, FastForward, Plus, Minus, Settings2, Award, UploadCloud, CheckCircle2, Activity, X, Gamepad2, Radio, ArrowUpDown, RotateCcw, Battery, Maximize2, Minimize2, PictureInPicture2, Loader2, AlertCircle, FileText, Copy, Trash2, Search, ShieldCheck, ListChecks } from 'lucide-react';
 import TrainerModals from './trainer/TrainerModals';
 import TrainerGraph from './trainer/TrainerGraph';
+import TrainerIntervalList from './trainer/TrainerIntervalList';
 import { useTrainerMiniHud, TrainerMiniHudPortal } from './trainer/TrainerMiniHud';
 import { getZoneColorForTrainer, calculateCogganMetrics, calculateEF, calculateVI, calculateAerobicDecoupling } from '../utils/performanceMetrics';
 import { exportToTCX, exportToFIT, buildFitUint8Array } from '../utils/exportUtils';
 import { calculateDistanceStream } from '../utils/virtualDistance';
 import { parseIntervalsCode, flattenStructuredSteps, resolveStepPowerPct } from '../utils/workoutParser';
 import { getWorkoutSportKind } from '../utils/sportTypes';
-import { uploadActivityToIntervals } from '../services/intervalsApi';
+import { uploadActivityToIntervals, deleteActivityFromIntervals } from '../services/intervalsApi';
 import { uploadFitToStrava } from '../services/stravaService';
 import { supabase } from '../services/supabaseClient';
 import {
@@ -250,6 +251,14 @@ const formatBleErrorMessage = (err, deviceLabel, isPowerMeter = false) => {
   );
 };
 
+const AUTO_PAUSE_STORAGE_KEY = 'ergvibe_auto_pause';
+const AUTO_PAUSE_DELAY_MS = 3000;
+const AUTO_PAUSE_POWER_THRESHOLD_W = 10;
+const AUTO_PAUSE_CADENCE_THRESHOLD_RPM = 10;
+const AUTO_PAUSE_CADENCE_FRESH_MS = 2000;
+const MANUAL_PAUSE_COOLDOWN_MS = 2500;
+const EXTEND_PROMPT_AUTO_FINISH_SEC = 15;
+
 export default function TrainerTab({
   profile,
   userId,
@@ -480,6 +489,40 @@ export default function TrainerTab({
   const [workoutHistory, setWorkoutHistory] = useState([]);
   const [isFinished, setIsFinished] = useState(false);
   const [showStopPrompt, setShowStopPrompt] = useState(false);
+  const [showExtendPrompt, setShowExtendPrompt] = useState(false);
+  const [extendCountdown, setExtendCountdown] = useState(EXTEND_PROMPT_AUTO_FINISH_SEC);
+  const [extendCountdownPaused, setExtendCountdownPaused] = useState(false);
+  const handleFinishWorkoutRef = useRef(null);
+  const lastSavedSessionRef = useRef(null);
+  const [isDiscardingFinished, setIsDiscardingFinished] = useState(false);
+  const [showHardwareDrawer, setShowHardwareDrawer] = useState(false);
+  const hardwareDrawerRef = useRef(null);
+
+  useEffect(() => {
+    if (!showHardwareDrawer) return;
+    const handleOutside = (e) => {
+      if (hardwareDrawerRef.current && !hardwareDrawerRef.current.contains(e.target)) {
+        setShowHardwareDrawer(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [showHardwareDrawer]);
+  const [showIntervalList, setShowIntervalList] = useState(true);
+  const [stepCompletionMap, setStepCompletionMap] = useState({});
+  const [intervalSummary, setIntervalSummary] = useState(null);
+  const intervalSummaryTimerRef = useRef(null);
+  const prevStepIndexRef = useRef(0);
+  const suppressNextIntervalSummaryRef = useRef(false);
+
+  const dismissIntervalSummary = useCallback(() => {
+    if (intervalSummaryTimerRef.current) {
+      clearTimeout(intervalSummaryTimerRef.current);
+      intervalSummaryTimerRef.current = null;
+    }
+    setIntervalSummary(null);
+  }, []);
+
   const [summaryStats, setSummaryStats] = useState(null);
   const [intervalsUploadStatus, setIntervalsUploadStatus] = useState(null); // null | 'uploading' | 'uploaded' | 'error'
   const [intervalsUploadError, setIntervalsUploadError] = useState(null);
@@ -526,6 +569,39 @@ export default function TrainerTab({
   const halfPowerCounterRef = useRef(0);
   const loadedWorkoutKeyRef = useRef(null);
   const closeMiniHudRef = useRef(() => {});
+  const [autoPauseEnabled, setAutoPauseEnabled] = useState(() => {
+    try {
+      return localStorage.getItem(AUTO_PAUSE_STORAGE_KEY) !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const [isAutoPaused, setIsAutoPaused] = useState(false);
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
+  const lastPedalingAtRef = useRef(Date.now());
+  const manualPauseAtRef = useRef(0);
+
+  const toggleAutoPause = useCallback(() => {
+    const next = !autoPauseEnabled;
+    setAutoPauseEnabled(next);
+    try {
+      localStorage.setItem(AUTO_PAUSE_STORAGE_KEY, String(next));
+    } catch {
+      // ignore storage error
+    }
+    if (!next) {
+      setIsAutoPaused(false);
+    }
+    lastPedalingAtRef.current = Date.now();
+    showHudToast(
+      next ? coreTr('Auto-Pauza (3s) ON', 'Auto-Pause (3s) ON') : coreTr('Auto-Pauza OFF', 'Auto-Pause OFF'),
+      next
+        ? coreTr('Pauzira nakon 3s bez pedaliranja', 'Pauses after 3s without pedaling')
+        : coreTr('Ručno upravljanje pauzom', 'Manual pause control'),
+      next ? 'emerald' : 'indigo'
+    );
+  }, [autoPauseEnabled, showHudToast]);
 
   useEffect(() => {
     isPmConnectedRef.current = isPmConnected;
@@ -643,6 +719,7 @@ export default function TrainerTab({
   // Čišćenje BLE konekcija pri unmount-u komponente
   useEffect(() => {
     return () => {
+      if (intervalSummaryTimerRef.current) clearTimeout(intervalSummaryTimerRef.current);
       disconnectAllSensors();
     };
   }, [disconnectAllSensors]);
@@ -732,6 +809,11 @@ export default function TrainerTab({
         historyRef.current = [];
         setIsFinished(false);
         setShowStopPrompt(false);
+        setShowExtendPrompt(false);
+        dismissIntervalSummary();
+        setStepCompletionMap({});
+        prevStepIndexRef.current = 0;
+        suppressNextIntervalSummaryRef.current = true;
         setIntervalsUploadStatus(null);
         setIntervalsUploadError(null);
         setStravaUploadStatus(null);
@@ -739,6 +821,7 @@ export default function TrainerTab({
         setStravaActivityUrl(null);
         setSaveStatus(null);
         setIsPlaying(false);
+        setIsAutoPaused(false);
         setAwaitingManualResume(false);
         setRecoveredSensors(null);
         setLastAutosaveTime(null);
@@ -834,12 +917,18 @@ export default function TrainerTab({
 
     // Reset svih lokalnih stanja trenažera
     setIsPlaying(false);
+    setIsAutoPaused(false);
     setElapsedTime(0);
     setSessionStartTime(null);
     setWorkoutHistory([]);
     historyRef.current = [];
     setIsFinished(false);
     setShowStopPrompt(false);
+    setShowExtendPrompt(false);
+    dismissIntervalSummary();
+    setStepCompletionMap({});
+    prevStepIndexRef.current = 0;
+    suppressNextIntervalSummaryRef.current = true;
     setSummaryStats(null);
     setIntervalsUploadStatus(null);
     setIntervalsUploadError(null);
@@ -863,8 +952,76 @@ export default function TrainerTab({
     }
 
     // Pozovi parent callback za navigaciju
+    lastSavedSessionRef.current = null;
+    setIsDiscardingFinished(false);
+    setExtendCountdownPaused(false);
     if (onClose) onClose();
-  }, [disconnectAllSensors, onClose, userId]);
+  }, [disconnectAllSensors, onClose, userId, dismissIntervalSummary]);
+
+  const handleDiscardWorkout = useCallback(() => {
+    handleCloseWorkout();
+    if (onActiveSessionPersisted) onActiveSessionPersisted();
+  }, [handleCloseWorkout, onActiveSessionPersisted]);
+
+  const handleDiscardFinishedWorkout = useCallback(async () => {
+    if (isDiscardingFinished) return;
+    setIsDiscardingFinished(true);
+    const saved = lastSavedSessionRef.current;
+
+    try {
+      // 1. Ukloni iz lokalne liste završenih aktivnosti
+      if (saved?.localId) {
+        const localKey = `ai_trener_local_completed_activities_${userId || 'guest'}`;
+        const existing = JSON.parse(localStorage.getItem(localKey) || '[]');
+        const filtered = Array.isArray(existing) ? existing.filter((a) => a?.id !== saved.localId) : [];
+        localStorage.setItem(localKey, JSON.stringify(filtered));
+      }
+
+      // 2. Ukloni iz lokalnog zapisa napretka ako je upisan
+      if (saved?.completedLevelRecordId) {
+        const lvlKey = `ai_trener_completed_workouts_${userId || 'guest'}`;
+        const existingLvl = JSON.parse(localStorage.getItem(lvlKey) || '[]');
+        const filteredLvl = Array.isArray(existingLvl)
+          ? existingLvl.filter((r) => r?.id !== saved.completedLevelRecordId)
+          : [];
+        localStorage.setItem(lvlKey, JSON.stringify(filteredLvl));
+      }
+    } catch (e) {
+      console.warn('[TrainerTab] Greška pri lokalnom brisanju odbačene sesije:', e);
+    }
+
+    try {
+      // 3. Ukloni iz Supabase baze za prijavljenog korisnika
+      if (userId && userId !== 'guest' && saved) {
+        if (saved.supabaseId != null) {
+          await supabase
+            .from('completed_activities')
+            .delete()
+            .eq('id', saved.supabaseId)
+            .eq('user_id', userId);
+        } else if (saved.startedAtIso) {
+          await supabase
+            .from('completed_activities')
+            .delete()
+            .eq('user_id', userId)
+            .eq('started_at', saved.startedAtIso);
+        }
+      }
+      // 4. Ako je aktivnost upravo poslana na Intervals.icu, obriši je i tamo
+      if (saved?.intervalsActivityId && intervalsKey) {
+        await deleteActivityFromIntervals(intervalsKey, saved.intervalsActivityId).catch((icuErr) => {
+          console.warn('[TrainerTab] Upozorenje pri brisanju s Intervals.icu:', icuErr);
+        });
+      }
+    } catch (e) {
+      console.error('[TrainerTab] Greška pri brisanju odbačene sesije:', e);
+    } finally {
+      window.dispatchEvent(new CustomEvent('supabase-activity-saved'));
+      window.dispatchEvent(new CustomEvent('activity-title-updated', { detail: { activityId: 'refresh', newTitle: '' } }));
+      handleCloseWorkout();
+      if (onActiveSessionPersisted) onActiveSessionPersisted();
+    }
+  }, [isDiscardingFinished, userId, intervalsKey, handleCloseWorkout, onActiveSessionPersisted]);
 
   // Inicijalizacija Web Workera za precizno mjerenje vremena (zaobilazi pozadinsko usporavanje taba)
   useEffect(() => {
@@ -937,19 +1094,150 @@ export default function TrainerTab({
     };
   }, [isPlaying, totalDuration]);
 
-  useEffect(() => {
-    if (isPlaying && elapsedTime >= totalDuration) {
-      handleFinishWorkout();
-    }
-  }, [elapsedTime, isPlaying, totalDuration]);
+  const evaluateStepCompletionRef = useRef(null);
 
   useEffect(() => {
-    const anyPower = (isPmConnected ? effectivePmPower : 0) || (isPowerConnected ? currentPower : 0);
-    // Ne pokreći automatski ako je trening završen, modal otvoren ili čeka ručni "Nastavi" nakon oporavka (npr. kod buđenja pedala)
-    if (!isPlaying && !isFinished && !showStopPrompt && !summaryStats && !awaitingManualResume && anyPower > 15) {
-      setIsPlaying(true);
+    if (isPlaying && elapsedTime >= totalDuration && !isFinished && !showExtendPrompt && !showStopPrompt) {
+      if (workoutRecipe.length > 0 && evaluateStepCompletionRef.current) {
+        evaluateStepCompletionRef.current(workoutRecipe.length - 1);
+      }
+      setIsPlaying(false);
+      setIsAutoPaused(false);
+      dismissIntervalSummary();
+      setExtendCountdown(EXTEND_PROMPT_AUTO_FINISH_SEC);
+      setExtendCountdownPaused(false);
+      setShowExtendPrompt(true);
+      playBeep(980, 0.16);
+      closeMiniHudRef.current();
     }
-  }, [currentPower, effectivePmPower, isPlaying, isFinished, showStopPrompt, summaryStats, awaitingManualResume, isPowerConnected, isPmConnected]);
+  }, [elapsedTime, isPlaying, totalDuration, isFinished, showExtendPrompt, showStopPrompt, dismissIntervalSummary, workoutRecipe.length]);
+
+  // 15s automatsko odbrojavanje na Extend prozoru (ako korisnik već siđe s bicikla, samo spremi trening)
+  useEffect(() => {
+    if (!showExtendPrompt || isFinished || extendCountdownPaused) return;
+    const timer = setInterval(() => {
+      setExtendCountdown((prev) => {
+        if (prev <= 1) {
+          clearInterval(timer);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [showExtendPrompt, isFinished, extendCountdownPaused]);
+
+  useEffect(() => {
+    if (showExtendPrompt && !isFinished && extendCountdown <= 0) {
+      setShowExtendPrompt(false);
+      if (handleFinishWorkoutRef.current) {
+        handleFinishWorkoutRef.current();
+      }
+    }
+  }, [showExtendPrompt, isFinished, extendCountdown]);
+
+  useEffect(() => {
+    const anyPower = Math.max(isPmConnected ? effectivePmPower : 0, isPowerConnected ? currentPower : 0);
+    const hasFreshCadence =
+      currentCadence > 20 &&
+      lastCadenceUpdateTimeRef.current > 0 &&
+      Date.now() - lastCadenceUpdateTimeRef.current <= AUTO_PAUSE_CADENCE_FRESH_MS;
+    const pedalTriggered = anyPower > 15 || (isAutoPaused && hasFreshCadence);
+    const inManualPauseCooldown =
+      !isAutoPaused &&
+      manualPauseAtRef.current > 0 &&
+      Date.now() - manualPauseAtRef.current < MANUAL_PAUSE_COOLDOWN_MS;
+
+    // Ne pokreći automatski ako je trening završen, modal otvoren, u kratkom cooldownu nakon ručne pauze ili čeka ručni "Nastavi" nakon oporavka
+    if (
+      !isPlaying &&
+      !isFinished &&
+      !showStopPrompt &&
+      !showExtendPrompt &&
+      !summaryStats &&
+      !awaitingManualResume &&
+      !inManualPauseCooldown &&
+      pedalTriggered
+    ) {
+      const wasAutoPaused = isAutoPaused;
+      lastPedalingAtRef.current = Date.now();
+      manualPauseAtRef.current = 0;
+      setIsAutoPaused(false);
+      setIsPlaying(true);
+
+      if (wasAutoPaused) {
+        playBeep(880, 0.12);
+        showHudToast(
+          coreTr('Trening nastavljen', 'Workout resumed'),
+          coreTr('Auto-Pauza isključena', 'Auto-Pause resumed'),
+          'emerald'
+        );
+        setTimeout(() => {
+          if (controlMode === 'ERG' && dispatchErgTargetRef.current) {
+            dispatchErgTargetRef.current(true);
+          } else if (controlMode === 'RES' && dispatchResTargetRef.current) {
+            dispatchResTargetRef.current();
+          }
+        }, 100);
+      }
+    }
+  }, [
+    currentPower,
+    effectivePmPower,
+    currentCadence,
+    isPlaying,
+    isAutoPaused,
+    isFinished,
+    showStopPrompt,
+    showExtendPrompt,
+    summaryStats,
+    awaitingManualResume,
+    isPowerConnected,
+    isPmConnected,
+    controlMode,
+    showHudToast
+  ]);
+
+  // Auto-Pauza: automatski pauzira trening nakon 3 sekunde bez pedaliranja (samo kad je spojen trenažer ili PowerMeter)
+  useEffect(() => {
+    if (!isPlaying || !autoPauseEnabled || (!isPowerConnected && !isPmConnected) || isFinished || showStopPrompt || showExtendPrompt || summaryStats) {
+      return;
+    }
+
+    lastPedalingAtRef.current = Date.now();
+
+    const timer = setInterval(() => {
+      const now = Date.now();
+      const s = stateRef.current;
+      const anyPower = Math.max(
+        s.isPmConnected ? s.effectivePmPower : 0,
+        s.isPowerConnected ? s.currentPower : 0
+      );
+
+      if (anyPower > AUTO_PAUSE_POWER_THRESHOLD_W) {
+        lastPedalingAtRef.current = now;
+        return;
+      }
+
+      const lastCadenceAt =
+        s.currentCadence > AUTO_PAUSE_CADENCE_THRESHOLD_RPM ? lastCadenceUpdateTimeRef.current : 0;
+      const lastActivityAt = Math.max(lastPedalingAtRef.current, lastCadenceAt);
+
+      if (now - lastActivityAt >= AUTO_PAUSE_DELAY_MS) {
+        setIsPlaying(false);
+        setIsAutoPaused(true);
+        pidController.reset();
+        playBeep(440, 0.16);
+        showHudToast(
+          coreTr('Auto-Pauza', 'Auto-Pause'),
+          coreTr('Zavrti pedale za nastavak treninga', 'Pedal to resume workout'),
+          'amber'
+        );
+      }
+    }, 500);
+
+    return () => clearInterval(timer);
+  }, [isPlaying, autoPauseEnabled, isPowerConnected, isPmConnected, isFinished, showStopPrompt, showExtendPrompt, summaryStats, showHudToast]);
 
   // Automatsko nuliranje kadence nakon prestanka okretanja pedala (>3.5s bez impulsa)
   // i detekcija jednostranog PowerMetra koji šalje ~50% snage (npr. Assioma UNO bez uključenog BLE ×2)
@@ -1023,6 +1311,207 @@ export default function TrainerTab({
 
   const minTargetWatts = Math.round(((currentStep.powerMin || currentStep.power || 50) / 100) * ftpValue * (ergIntensity / 100));
   const maxTargetWatts = Math.round(((currentStep.powerMax || currentStep.power || 50) / 100) * ftpValue * (ergIntensity / 100));
+
+  // Evaluacija odrađenog intervala za Zwift-stil popis intervala (kvačica SAMO ako je blok odrađen!)
+  const evaluateStepCompletion = useCallback((stepIdx) => {
+    if (stepIdx < 0 || stepIdx >= workoutRecipe.length) return;
+    const step = workoutRecipe[stepIdx];
+    if (!step) return;
+
+    const durationSec = Math.max(1, Number(step.duration) || 0);
+    let stepStart = 0;
+    for (let i = 0; i < stepIdx; i += 1) {
+      stepStart += Number(workoutRecipe[i]?.duration) || 0;
+    }
+    const stepEnd = stepStart + durationSec;
+
+    const samples = (historyRef.current || []).filter((h) =>
+      stepStart === 0 ? h.time >= 0 && h.time <= stepEnd : h.time > stepStart && h.time <= stepEnd
+    );
+
+    const minRequiredSamples = Math.max(1, Math.floor(durationSec * 0.65));
+    if (samples.length < minRequiredSamples) {
+      setStepCompletionMap((prev) => ({
+        ...prev,
+        [stepIdx]: { status: 'missed', avgPower: 0, compliancePct: 0 }
+      }));
+      return;
+    }
+
+    const avgPower = Math.round(
+      samples.reduce((sum, s) => sum + (Number(s.power) || 0), 0) / samples.length
+    );
+
+    const stepPct = Number(step.power) || 50;
+    const scale = ergIntensity / 100;
+    const stepIsRange = !!(
+      step.isRange &&
+      !step.ramp &&
+      step.powerMin &&
+      step.powerMax &&
+      step.powerMin !== step.powerMax
+    );
+    const stepIsRamp = !!(step.ramp && step.powerStart != null && step.powerEnd != null && step.powerStart !== step.powerEnd);
+    const targetMinW = Math.round(((step.powerMin || stepPct) / 100) * ftpValue * scale);
+    const targetMaxW = Math.round(((step.powerMax || stepPct) / 100) * ftpValue * scale);
+    const targetPower = stepIsRamp
+      ? Math.round((((Number(step.powerStart) + Number(step.powerEnd)) / 2) / 100) * ftpValue * scale)
+      : stepIsRange
+      ? Math.round((targetMinW + targetMaxW) / 2)
+      : Math.round((stepPct / 100) * ftpValue * scale);
+
+    const hasLivePowerSensor = isPowerConnected || isPmConnected;
+    const compliancePct = targetPower > 0 ? Math.round((avgPower / targetPower) * 100) : 100;
+
+    let earned = false;
+    if (!hasLivePowerSensor) {
+      // Demo / bez spojenog senzora: prirodno odvožen cijeli interval dobiva oznaku
+      earned = true;
+    } else if (avgPower > 0) {
+      const floorRef = stepIsRange ? targetMinW : targetPower;
+      const minAcceptableW = Math.max(25, floorRef - Math.max(18, floorRef * 0.15));
+      earned = avgPower >= minAcceptableW;
+    }
+
+    setStepCompletionMap((prev) => ({
+      ...prev,
+      [stepIdx]: {
+        status: earned ? 'completed' : 'missed',
+        avgPower,
+        compliancePct: hasLivePowerSensor ? compliancePct : 100
+      }
+    }));
+  }, [workoutRecipe, ergIntensity, ftpValue, isPowerConnected, isPmConnected]);
+
+  evaluateStepCompletionRef.current = evaluateStepCompletion;
+
+  // Sažetak odrađenog intervala (TrainerRoad stil) pri prirodnom prijelazu na sljedeći blok
+  useEffect(() => {
+    const prevIdx = prevStepIndexRef.current;
+    prevStepIndexRef.current = currentStepIndex;
+
+    if (suppressNextIntervalSummaryRef.current) {
+      suppressNextIntervalSummaryRef.current = false;
+      return;
+    }
+
+    if (
+      !isPlaying ||
+      isFinished ||
+      showExtendPrompt ||
+      showStopPrompt ||
+      currentStepIndex !== prevIdx + 1 ||
+      prevIdx < 0 ||
+      prevIdx >= workoutRecipe.length
+    ) {
+      return;
+    }
+
+    // Zabilježi odrađeni status za SVAKI prirodno završeni interval (uključujući i kratke 15s/30s blokove)
+    evaluateStepCompletion(prevIdx);
+
+    const completedStep = workoutRecipe[prevIdx];
+    if (!completedStep) return;
+
+    const durationSec = Number(completedStep.duration) || 0;
+    // Pametni filter za guste intervale (npr. 30/15s i rampe):
+    // - blokovi < 20s (15s pauze, kratki ramp koraci): ne prikazuj
+    // - blokovi 20–44s (npr. 30s radni u 30/15s): prikaži samo radne (>=75% FTP) na 5s
+    // - blokovi >= 45s: prikaži punih 8s
+    if (durationSec < 20) return;
+    const stepPowerPct = Number(completedStep.power) || 50;
+    if (durationSec < 45 && stepPowerPct < 75) return;
+    const displayMs = durationSec < 45 ? 5000 : 8000;
+
+    let stepStart = 0;
+    for (let i = 0; i < prevIdx; i += 1) {
+      stepStart += Number(workoutRecipe[i]?.duration) || 0;
+    }
+    const stepEnd = stepStart + durationSec;
+
+    const samples = (historyRef.current || []).filter((h) =>
+      stepStart === 0 ? h.time >= 0 && h.time <= stepEnd : h.time > stepStart && h.time <= stepEnd
+    );
+    const minSamples = Math.min(10, Math.max(5, Math.floor(durationSec * 0.4)));
+    if (samples.length < minSamples) return;
+
+    const avgPower = Math.round(
+      samples.reduce((sum, s) => sum + (Number(s.power) || 0), 0) / samples.length
+    );
+
+    const hrSamples = samples.filter((s) => Number(s.hr) > 35);
+    const avgHr = hrSamples.length
+      ? Math.round(hrSamples.reduce((sum, s) => sum + Number(s.hr), 0) / hrSamples.length)
+      : 0;
+
+    const cadSamples = samples.filter((s) => Number(s.cadence) > 0);
+    const avgCadence = cadSamples.length
+      ? Math.round(cadSamples.reduce((sum, s) => sum + Number(s.cadence), 0) / cadSamples.length)
+      : 0;
+
+    const completedIsRange = !!(
+      completedStep.isRange &&
+      !completedStep.ramp &&
+      completedStep.powerMin &&
+      completedStep.powerMax &&
+      completedStep.powerMin !== completedStep.powerMax
+    );
+    const scale = ergIntensity / 100;
+    const targetMinW = Math.round(((completedStep.powerMin || stepPowerPct) / 100) * ftpValue * scale);
+    const targetMaxW = Math.round(((completedStep.powerMax || stepPowerPct) / 100) * ftpValue * scale);
+    const targetPower = completedIsRange
+      ? Math.round((targetMinW + targetMaxW) / 2)
+      : Math.round((stepPowerPct / 100) * ftpValue * scale);
+    const targetLabel = completedIsRange ? `${targetMinW}–${targetMaxW}W` : `${targetPower}W`;
+
+    const deltaWatts = avgPower - targetPower;
+    const compliancePct = targetPower > 0 ? Math.round((avgPower / targetPower) * 100) : 100;
+
+    let accuracyTone = 'volt';
+    if (completedIsRange) {
+      if (avgPower >= targetMinW - 5 && avgPower <= targetMaxW + 5) {
+        accuracyTone = 'volt';
+      } else if (avgPower >= targetMinW - 18 && avgPower <= targetMaxW + 18) {
+        accuracyTone = 'amber';
+      } else {
+        accuracyTone = 'rose';
+      }
+    } else {
+      const absDelta = Math.abs(deltaWatts);
+      if (absDelta <= Math.max(8, targetPower * 0.05)) {
+        accuracyTone = 'volt';
+      } else if (absDelta <= Math.max(20, targetPower * 0.12)) {
+        accuracyTone = 'amber';
+      } else {
+        accuracyTone = 'rose';
+      }
+    }
+
+    if (intervalSummaryTimerRef.current) {
+      clearTimeout(intervalSummaryTimerRef.current);
+    }
+
+    setIntervalSummary({
+      id: Date.now(),
+      stepNumber: prevIdx + 1,
+      name: completedStep.name || '',
+      durationSec,
+      avgPower,
+      targetPower,
+      targetLabel,
+      deltaWatts,
+      compliancePct,
+      avgHr,
+      avgCadence,
+      accuracyTone,
+      displayMs
+    });
+
+    intervalSummaryTimerRef.current = setTimeout(() => {
+      setIntervalSummary(null);
+      intervalSummaryTimerRef.current = null;
+    }, displayMs);
+  }, [currentStepIndex, isPlaying, isFinished, showExtendPrompt, showStopPrompt, workoutRecipe, ftpValue, ergIntensity]);
 
   const nextStepWattsLabel = useMemo(() => {
     const nextStep = currentStepIndex < workoutRecipe.length - 1 ? workoutRecipe[currentStepIndex + 1] : null;
@@ -2337,7 +2826,13 @@ export default function TrainerTab({
   const decreaseRes = () => shiftVirtualGear(-1);
 
   const handleStopClick = () => {
-    if (elapsedTime > 0) { setIsPlaying(false); setShowStopPrompt(true); }
+    if (elapsedTime > 0) {
+      setIsPlaying(false);
+      setIsAutoPaused(false);
+      setShowExtendPrompt(false);
+      dismissIntervalSummary();
+      setShowStopPrompt(true);
+    }
   };
 
   const confirmStop = () => { setShowStopPrompt(false); handleFinishWorkout(); };
@@ -2351,6 +2846,9 @@ export default function TrainerTab({
     const effectiveStartTime = override?.sessionStartTime ?? sessionStartTime;
 
     setIsPlaying(false);
+    setIsAutoPaused(false);
+    setShowExtendPrompt(false);
+    dismissIntervalSummary();
     setIsFinished(true);
     setAwaitingManualResume(false);
     setRecoveredSensors(null);
@@ -2364,6 +2862,7 @@ export default function TrainerTab({
     const cadData = effectiveHistory.filter(h => h.cadence > 0);
 
     // Provjera prava na upis razine (preko 85% dovršenosti)
+    let completedLevelRecordId = null;
     const isLevelUpEligible = effectiveTotalDur > 0 && (effectiveElapsed / effectiveTotalDur >= 0.85);
     if (isLevelUpEligible && effectiveWorkout && effectiveWorkout.difficulty_score) {
       try {
@@ -2376,6 +2875,7 @@ export default function TrainerTab({
           difficulty_score: effectiveWorkout.difficulty_score || 1.0,
           duration_seconds: effectiveElapsed
         };
+        completedLevelRecordId = newRecord.id;
         localStorage.setItem(`ai_trener_completed_workouts_${userId || 'guest'}`, JSON.stringify([...existingHistory, newRecord]));
         console.log("Napredak zabilježen!", newRecord);
       } catch (e) {
@@ -2467,9 +2967,16 @@ export default function TrainerTab({
 
     // 1. Spremi u localStorage (primarno za Gosta + offline backup za prijavljene)
     let localSavedOk = false;
+    const localId = 'local_act_' + Date.now();
+    lastSavedSessionRef.current = {
+      localId,
+      supabaseId: null,
+      intervalsActivityId: null,
+      startedAtIso: startedAt.toISOString(),
+      completedLevelRecordId
+    };
     try {
       const localActivities = JSON.parse(localStorage.getItem(`ai_trener_local_completed_activities_${userId || 'guest'}`) || '[]');
-      const localId = 'local_act_' + Date.now();
       const localActivity = {
         id: localId,
         ...activityPayload,
@@ -2492,23 +2999,32 @@ export default function TrainerTab({
       }, 300);
     } else {
       // Prijavljeni korisnik: spremi i u Supabase (uz user_id)
-      supabase.from('completed_activities').insert({ ...activityPayload, user_id: userId }).then(({ error: saveErr }) => {
-        if (saveErr) {
-          console.error('Greška pri spremanju u Supabase:', saveErr);
-          setSaveStatus(localSavedOk ? 'saved_local' : 'error');
-        } else {
-          setSaveStatus('saved');
-        }
-        setTimeout(() => {
-          window.dispatchEvent(new CustomEvent('supabase-activity-saved'));
-        }, 300);
-      });
+      supabase
+        .from('completed_activities')
+        .insert({ ...activityPayload, user_id: userId })
+        .select('id')
+        .single()
+        .then(({ data: savedRow, error: saveErr }) => {
+          if (saveErr) {
+            console.error('Greška pri spremanju u Supabase:', saveErr);
+            setSaveStatus(localSavedOk ? 'saved_local' : 'error');
+          } else {
+            if (savedRow?.id != null && lastSavedSessionRef.current?.localId === localId) {
+              lastSavedSessionRef.current.supabaseId = savedRow.id;
+            }
+            setSaveStatus('saved');
+          }
+          setTimeout(() => {
+            window.dispatchEvent(new CustomEvent('supabase-activity-saved'));
+          }, 300);
+        });
     }
 
-    // 3. Opcionalni automatski .FIT upload na Intervals.icu i/ili Stravu
-    const shouldUploadIntervals = Boolean(intervalsId && intervalsKey && effectiveHistory.length > 0);
+    // 3. Opcionalni automatski .FIT upload na Intervals.icu i/ili Stravu (preskoči prazne 0W/0HR/0RPM demo vožnje bez senzora!)
+    const hasRealTelemetry = avgPower > 0 || avgHr > 0 || avgCadence > 0;
+    const shouldUploadIntervals = Boolean(intervalsId && intervalsKey && effectiveHistory.length > 0 && hasRealTelemetry);
     const isStravaConnected = Boolean(stravaConnection?.accessToken || stravaConnection?.refreshToken);
-    const shouldAutoUploadStrava = Boolean(isStravaConnected && stravaConnection?.autoSync !== false && effectiveHistory.length > 0);
+    const shouldAutoUploadStrava = Boolean(isStravaConnected && stravaConnection?.autoSync !== false && effectiveHistory.length > 0 && hasRealTelemetry);
 
     let sharedBuiltFit = null;
     if (shouldUploadIntervals || shouldAutoUploadStrava) {
@@ -2524,7 +3040,10 @@ export default function TrainerTab({
       setIntervalsUploadError(null);
       if (sharedBuiltFit && sharedBuiltFit.uint8) {
         uploadActivityToIntervals(intervalsId, intervalsKey, sharedBuiltFit.uint8, workoutTitle)
-          .then(() => {
+          .then((uploaded) => {
+            if (uploaded?.id != null && lastSavedSessionRef.current?.localId === localId) {
+              lastSavedSessionRef.current.intervalsActivityId = String(uploaded.id);
+            }
             setIntervalsUploadStatus('uploaded');
           })
           .catch((upErr) => {
@@ -2615,6 +3134,17 @@ export default function TrainerTab({
   }, [stravaConnection, onUpdateStravaConnection, workoutHistory, profile?.weight, workoutFromCalendar, sessionStartTime]);
 
   const handleSkip = () => {
+    suppressNextIntervalSummaryRef.current = true;
+    dismissIntervalSummary();
+    const currentDur = Number(workoutRecipe[currentStepIndex]?.duration) || 0;
+    if (currentDur > 0 && stepElapsed >= currentDur * 0.8) {
+      evaluateStepCompletion(currentStepIndex);
+    } else {
+      setStepCompletionMap((prev) => ({
+        ...prev,
+        [currentStepIndex]: { status: 'missed', avgPower: 0, compliancePct: 0 }
+      }));
+    }
     let accumulatedToNext = 0;
     for (let i = 0; i <= currentStepIndex; i++) accumulatedToNext += workoutRecipe[i].duration;
     if (currentStepIndex < workoutRecipe.length - 1) {
@@ -2624,17 +3154,33 @@ export default function TrainerTab({
         persistCheckpointNow(true);
       }, 100);
     } else {
+      setIsPlaying(false);
+      setIsAutoPaused(false);
       setElapsedTime(totalDuration);
-      handleFinishWorkout();
+      setExtendCountdown(EXTEND_PROMPT_AUTO_FINISH_SEC);
+      setExtendCountdownPaused(false);
+      setShowExtendPrompt(true);
+      closeMiniHudRef.current();
     }
   };
 
   const handlePreviousInterval = () => {
     if (!workoutRecipe.length) return;
+    suppressNextIntervalSummaryRef.current = true;
+    dismissIntervalSummary();
     let stepStart = 0;
     for (let i = 0; i < currentStepIndex; i++) {
       stepStart += workoutRecipe[i].duration;
     }
+    const targetIdx = (stepElapsed > 5 || currentStepIndex === 0)
+      ? currentStepIndex
+      : Math.max(0, currentStepIndex - 1);
+    setStepCompletionMap((prev) => {
+      if (!(targetIdx in prev)) return prev;
+      const next = { ...prev };
+      delete next[targetIdx];
+      return next;
+    });
     if (stepElapsed > 5 || currentStepIndex === 0) {
       setElapsedTime(stepStart);
     } else {
@@ -2655,6 +3201,55 @@ export default function TrainerTab({
     });
     autosaveDirtyRef.current = true;
   };
+
+  handleFinishWorkoutRef.current = handleFinishWorkout;
+
+  const extendCooldownPct = useMemo(() => {
+    const lastStep = workoutRecipe[workoutRecipe.length - 1];
+    const lastPct = Number(lastStep?.power) || 50;
+    if (lastPct >= 40 && lastPct <= 55) return Math.round(lastPct);
+    return 50;
+  }, [workoutRecipe]);
+
+  const extendCooldownWatts = Math.round((extendCooldownPct / 100) * ftpValue * (ergIntensity / 100));
+
+  const handleExtendAfterFinish = useCallback((minutes = 5) => {
+    const safeMinutes = Math.max(1, Math.round(Number(minutes) || 5));
+    setWorkoutRecipe(prev => [
+      ...prev,
+      {
+        name: coreTr('Produženo hlađenje', 'Extended Cooldown'),
+        duration: safeMinutes * 60,
+        power: extendCooldownPct
+      }
+    ]);
+    autosaveDirtyRef.current = true;
+    lastPedalingAtRef.current = Date.now();
+    manualPauseAtRef.current = 0;
+    setShowExtendPrompt(false);
+    setIsAutoPaused(false);
+    setIsPlaying(true);
+    playBeep(880, 0.12);
+    showHudToast(
+      coreTr(`Produženo hlađenje +${safeMinutes} min`, `Extended Cooldown +${safeMinutes} min`),
+      `${extendCooldownPct}% FTP · ${extendCooldownWatts}W`,
+      'emerald'
+    );
+    setTimeout(() => {
+      if (controlMode === 'ERG' && dispatchErgTargetRef.current) {
+        dispatchErgTargetRef.current(true);
+      } else if (controlMode === 'RES' && dispatchResTargetRef.current) {
+        dispatchResTargetRef.current();
+      }
+    }, 100);
+  }, [extendCooldownPct, extendCooldownWatts, controlMode, showHudToast]);
+
+  const handleConfirmFinishFromExtend = useCallback(() => {
+    setShowExtendPrompt(false);
+    if (handleFinishWorkoutRef.current) {
+      handleFinishWorkoutRef.current();
+    }
+  }, []);
 
   // --- CRASH RECOVERY & LOKALNI AUTOSAVE ("Crna kutija" treninga) ---
   // Pamti sve senzore koji su bili spojeni u ovoj sesiji (ostaje zapamćeno i ako trenažer izgubi struju trenutak prije PC-a)
@@ -2847,6 +3442,9 @@ export default function TrainerTab({
   const handleManualResume = useCallback(() => {
     setAwaitingManualResume(false);
     setRecoveredSensors(null);
+    lastPedalingAtRef.current = Date.now();
+    manualPauseAtRef.current = 0;
+    setIsAutoPaused(false);
     setIsPlaying(true);
     playBeep(980, 0.14);
     showHudToast(coreTr('Trening nastavljen!', 'Workout resumed!'), formatTime(autosaveStateRef.current.elapsedTime), 'emerald');
@@ -2864,7 +3462,15 @@ export default function TrainerTab({
       handleManualResume();
       return;
     }
-    setIsPlaying(prev => !prev);
+    const next = !isPlayingRef.current;
+    if (next) {
+      manualPauseAtRef.current = 0;
+      lastPedalingAtRef.current = Date.now();
+    } else {
+      manualPauseAtRef.current = Date.now();
+    }
+    setIsAutoPaused(false);
+    setIsPlaying(next);
   }, [handleManualResume]);
 
   // 6. Obrada zahtjeva za oporavak sesije (iz WorkoutRecoveryModal u App.jsx)
@@ -2899,6 +3505,9 @@ export default function TrainerTab({
     }
     setPowerMatchEnabled(Boolean(snap.powerMatchEnabled));
     setShowStopPrompt(false);
+    setShowExtendPrompt(false);
+    dismissIntervalSummary();
+    suppressNextIntervalSummaryRef.current = true;
     setIntervalsUploadStatus(null);
     setIntervalsUploadError(null);
     setStravaUploadStatus(null);
@@ -2906,6 +3515,7 @@ export default function TrainerTab({
     setStravaActivityUrl(null);
     setSaveStatus(null);
     setIsPlaying(false);
+    setIsAutoPaused(false);
 
     const pwrArray = restoredHistory.map((h) => h.power);
     if (pwrArray.length > 0) {
@@ -2954,6 +3564,7 @@ export default function TrainerTab({
   const clickActionRef = useRef({
     controlMode,
     showStopPrompt,
+    showExtendPrompt,
     isFinished,
     handleSkip,
     togglePlayPause,
@@ -2965,13 +3576,14 @@ export default function TrainerTab({
     clickActionRef.current = {
       controlMode,
       showStopPrompt,
+      showExtendPrompt,
       isFinished,
       handleSkip,
       togglePlayPause,
       shiftVirtualGear,
       showHudToast
     };
-  }, [controlMode, showStopPrompt, isFinished, handleSkip, togglePlayPause, shiftVirtualGear, showHudToast]);
+  }, [controlMode, showStopPrompt, showExtendPrompt, isFinished, handleSkip, togglePlayPause, shiftVirtualGear, showHudToast]);
 
   useEffect(() => {
     const controller = zwiftClickRef.current;
@@ -2992,7 +3604,7 @@ export default function TrainerTab({
 
     controller.onButtonDown = (dir) => {
       const ctx = clickActionRef.current;
-      if (ctx.showStopPrompt || ctx.isFinished) return;
+      if (ctx.showStopPrompt || ctx.showExtendPrompt || ctx.isFinished) return;
 
       clearHoldTimers();
 
@@ -3041,7 +3653,7 @@ export default function TrainerTab({
       const wasLongPress = ergLongPressFiredRef.current;
       clearHoldTimers();
 
-      if (ctx.showStopPrompt || ctx.isFinished) return;
+      if (ctx.showStopPrompt || ctx.showExtendPrompt || ctx.isFinished) return;
 
       if (ctx.controlMode === 'ERG' && !wasLongPress) {
         if (dir === 'up') {
@@ -3073,6 +3685,7 @@ export default function TrainerTab({
 
   const miniHudProps = {
     isPlaying,
+    isAutoPaused,
     isFinished,
     summaryStats,
     displayPower,
@@ -3130,6 +3743,7 @@ export default function TrainerTab({
   const obcActionRef = useRef({
     controlMode,
     showStopPrompt,
+    showExtendPrompt,
     isFinished,
     handleSkip,
     handlePreviousInterval,
@@ -3144,6 +3758,7 @@ export default function TrainerTab({
     obcActionRef.current = {
       controlMode,
       showStopPrompt,
+      showExtendPrompt,
       isFinished,
       handleSkip,
       handlePreviousInterval,
@@ -3153,7 +3768,7 @@ export default function TrainerTab({
       showHudToast,
       toggleMiniHud: miniHud.toggleMiniHud
     };
-  }, [controlMode, showStopPrompt, isFinished, handleSkip, handlePreviousInterval, togglePlayPause, shiftVirtualGear, setVirtualGearDirect, showHudToast, miniHud.toggleMiniHud]);
+  }, [controlMode, showStopPrompt, showExtendPrompt, isFinished, handleSkip, handlePreviousInterval, togglePlayPause, shiftVirtualGear, setVirtualGearDirect, showHudToast, miniHud.toggleMiniHud]);
 
   useEffect(() => {
     const controller = obcRef.current;
@@ -3187,7 +3802,7 @@ export default function TrainerTab({
 
     controller.onButtonDown = (buttonId, state) => {
       const ctx = obcActionRef.current;
-      if (ctx.showStopPrompt || ctx.isFinished) return;
+      if (ctx.showStopPrompt || ctx.showExtendPrompt || ctx.isFinished) return;
 
       clearObcHoldTimers();
 
@@ -3308,7 +3923,7 @@ export default function TrainerTab({
 
     controller.onAnalogChange = (buttonId, state) => {
       const ctx = obcActionRef.current;
-      if (ctx.showStopPrompt || ctx.isFinished) return;
+      if (ctx.showStopPrompt || ctx.showExtendPrompt || ctx.isFinished) return;
       if (buttonId === OBC_BUTTON.GEAR_SET && state >= 1) {
         ctx.setVirtualGearDirect(state, 'OBC');
         controller.sendHaptic(OBC_HAPTIC_PATTERN.SHORT, 2, 0x55);
@@ -3447,7 +4062,7 @@ export default function TrainerTab({
         return;
       }
 
-      if (showStopPrompt || isFinished) return;
+      if (showStopPrompt || showExtendPrompt || isFinished) return;
 
       if (e.code === 'Space') {
         e.preventDefault();
@@ -3478,7 +4093,7 @@ export default function TrainerTab({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [desktopBlePicker.open, fullscreenBleModal, showBleLogModal, showStopPrompt, isFinished, controlMode, handleSkip, togglePlayPause, shiftVirtualGear, toggleFullscreen, miniHud.toggleMiniHud, miniHud.isDesktopMiniHud, miniHud.closeMiniHud]);
+  }, [desktopBlePicker.open, fullscreenBleModal, showBleLogModal, showStopPrompt, showExtendPrompt, isFinished, controlMode, handleSkip, togglePlayPause, shiftVirtualGear, toggleFullscreen, miniHud.toggleMiniHud, miniHud.isDesktopMiniHud, miniHud.closeMiniHud]);
 
   const hasRecentBleError = useMemo(() => {
     const cutoff = Date.now() - 30 * 60 * 1000;
@@ -4164,6 +4779,20 @@ export default function TrainerTab({
 
       <TrainerModals
         showStopPrompt={showStopPrompt}
+        showExtendPrompt={showExtendPrompt}
+        extendCountdown={extendCountdown}
+        extendCountdownMax={EXTEND_PROMPT_AUTO_FINISH_SEC}
+        extendCountdownPaused={extendCountdownPaused}
+        extendCooldownPct={extendCooldownPct}
+        extendCooldownWatts={extendCooldownWatts}
+        elapsedTime={elapsedTime}
+        liveMetrics={liveMetrics}
+        onExtendAfterFinish={handleExtendAfterFinish}
+        onConfirmFinishFromExtend={handleConfirmFinishFromExtend}
+        onDiscardWorkout={handleDiscardWorkout}
+        onDiscardFinishedWorkout={handleDiscardFinishedWorkout}
+        isDiscardingFinished={isDiscardingFinished}
+        onSetExtendCountdownPaused={setExtendCountdownPaused}
         isFinished={isFinished}
         confirmStop={confirmStop}
         cancelStop={cancelStop}
@@ -4195,46 +4824,43 @@ export default function TrainerTab({
 
       <TrainerMiniHudPortal pipState={miniHud} {...miniHudProps} />
 
-      {/* GORNJA TRAKA: Hardware Sensor Dock */}
-      <div className="carbon-panel rounded-xl p-1.5 md:p-2 short:p-1 flex gap-1.5 md:gap-2 short:gap-1.5 flex-wrap md:flex-nowrap overflow-x-auto hide-scrollbar items-center shrink-0">
-        <button
-          type="button"
-          onClick={connectTrainer}
-          title={
-            trainerDeviceName
-              ? tr('Spojen: {name}', 'Connected: {name}', { name: localizeSensorName(trainerDeviceName) })
-              : tr('Spoji pametni trenažer (FTMS / Cycling Power)', 'Connect smart trainer (FTMS / Cycling Power)')
-          }
-          className={`flex items-center gap-2 px-2.5 md:px-3 short:px-2.5 py-1.5 md:py-2 short:py-1 rounded-lg font-bold transition-all border text-xs shrink-0 ${
-            isPowerConnected
-              ? (ftmsStatus === 'ready'
-                  ? 'bg-volt-400/10 text-volt-400 border-volt-400/35'
-                  : 'bg-amber-500/10 text-amber-400 border-amber-500/35')
-              : 'bg-zinc-950 hover:bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700'
-          }`}
-        >
-          <span className={`w-2 h-2 rounded-full shrink-0 ${
-            isPowerConnected
-              ? (ftmsStatus === 'ready' ? 'bg-volt-400 shadow-[0_0_8px_rgba(var(--accent-400),0.9)]' : 'bg-amber-400')
-              : 'bg-zinc-600'
-          }`} />
-          {bleConnectingType === 'trainer' ? (
-            <Loader2 className="w-3.5 h-3.5 text-volt-400 animate-spin shrink-0" />
-          ) : isPowerConnected ? (
-            <BluetoothConnected className="w-3.5 h-3.5 shrink-0" />
-          ) : (
-            <Bluetooth className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-          )}
-          <span className="tracking-tight whitespace-nowrap">
-            {bleConnectingType === 'trainer'
-              ? tr('Spajam trenažer...', 'Connecting trainer...')
-              : isPowerConnected
-              ? `${localizeSensorName(trainerDeviceName) || tr('Trenažer', 'Trainer')} ${ftmsStatus === 'ready' ? '· ERG' : '· NO-ERG'}`
-              : tr('FTMS Trenažer', 'FTMS Trainer')}
-          </span>
-        </button>
+      {/* GORNJA TRAKA: Pro 2-Zone Cockpit Bar (HD Ready safe — Fullscreen & HUD uvijek vidljivi!) */}
+      <div className="carbon-panel rounded-xl px-2 py-1.5 short:py-1 flex items-center justify-between gap-2 shrink-0 relative z-30">
+        {/* LIJEVA ZONA: 3 primarna senzora + konsolidirani Kontroleri & BLE popover */}
+        <div className="flex items-center gap-1.5 min-w-0 flex-1 flex-wrap sm:flex-nowrap">
+          <button
+            type="button"
+            onClick={connectTrainer}
+            title={
+              trainerDeviceName
+                ? tr('Spojen: {name}', 'Connected: {name}', { name: localizeSensorName(trainerDeviceName) })
+                : tr('Spoji pametni trenažer (FTMS / Cycling Power)', 'Connect smart trainer (FTMS / Cycling Power)')
+            }
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 short:py-1 rounded-lg font-medium transition-colors border text-xs shrink-0 ${
+              isPowerConnected
+                ? 'bg-zinc-850 text-zinc-100 border-zinc-700/90 hover:border-zinc-600'
+                : 'bg-zinc-950/80 hover:bg-zinc-900 text-zinc-400 hover:text-zinc-200 border-zinc-800/90'
+            }`}
+          >
+            <span className={`w-2 h-2 rounded-full shrink-0 ${
+              isPowerConnected
+                ? (ftmsStatus === 'ready' ? 'bg-volt-400' : 'bg-amber-400')
+                : 'bg-zinc-600'
+            }`} />
+            {bleConnectingType === 'trainer' ? (
+              <Loader2 className="w-3.5 h-3.5 text-volt-400 animate-spin shrink-0" />
+            ) : (
+              <Bluetooth className={`w-3.5 h-3.5 shrink-0 ${isPowerConnected ? 'text-volt-400' : 'text-zinc-500'}`} />
+            )}
+            <span className="truncate max-w-[110px] xl:max-w-[150px] whitespace-nowrap">
+              {bleConnectingType === 'trainer'
+                ? tr('Spajam...', 'Connecting...')
+                : isPowerConnected
+                ? `${localizeSensorName(trainerDeviceName) || tr('Trenažer', 'Trainer')}${ftmsStatus === 'ready' ? ' · ERG' : ''}`
+                : tr('Trenažer', 'Trainer')}
+            </span>
+          </button>
 
-        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={connectPowerMeter}
@@ -4243,242 +4869,336 @@ export default function TrainerTab({
                 ? tr('Spojen: {name}', 'Connected: {name}', { name: pmDeviceName })
                 : tr('Spoji vanjski PowerMeter (npr. Favero Assioma)', 'Connect external PowerMeter (e.g. Favero Assioma)')
             }
-            className={`flex items-center gap-2 px-2.5 md:px-3 short:px-2.5 py-1.5 md:py-2 short:py-1 rounded-lg font-bold transition-all border text-xs shrink-0 ${
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 short:py-1 rounded-lg font-medium transition-colors border text-xs shrink-0 ${
               isPmConnected
-                ? 'bg-violet-500/12 text-violet-300 border-violet-500/35'
-                : 'bg-zinc-950 hover:bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700'
+                ? 'bg-zinc-850 text-zinc-100 border-zinc-700/90 hover:border-zinc-600'
+                : 'bg-zinc-950/80 hover:bg-zinc-900 text-zinc-400 hover:text-zinc-200 border-zinc-800/90'
             }`}
           >
-            <span className={`w-2 h-2 rounded-full shrink-0 ${isPmConnected ? 'bg-violet-400 shadow-[0_0_8px_rgba(167,139,250,0.9)]' : 'bg-zinc-600'}`} />
+            <span className={`w-2 h-2 rounded-full shrink-0 ${isPmConnected ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
             {bleConnectingType === 'pm' ? (
-              <Loader2 className="w-3.5 h-3.5 text-violet-400 animate-spin shrink-0" />
+              <Loader2 className="w-3.5 h-3.5 text-emerald-400 animate-spin shrink-0" />
             ) : (
-              <Activity className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+              <Activity className={`w-3.5 h-3.5 shrink-0 ${isPmConnected ? 'text-emerald-400' : 'text-zinc-500'}`} />
             )}
-            <span className="tracking-tight whitespace-nowrap">
-              {bleConnectingType === 'pm' ? tr('Spajam PM...', 'Connecting PM...') : isPmConnected ? (pmDeviceName || 'PowerMeter') : 'PowerMeter'}
+            <span className="truncate max-w-[96px] xl:max-w-[130px] whitespace-nowrap">
+              {bleConnectingType === 'pm' ? tr('Spajam...', 'Connecting...') : isPmConnected ? (pmDeviceName || 'PM') : 'PowerMeter'}
             </span>
             {isPmConnected && pmBatteryLevel != null && (
-              <span className="text-[10px] font-mono telemetry-num text-violet-200 bg-violet-500/15 px-1.5 py-0.5 rounded border border-violet-400/30 flex items-center gap-0.5">
-                <Battery className="w-3 h-3" /> {pmBatteryLevel}%
+              <span className="hidden lg:inline-flex items-center gap-0.5 text-[10px] font-mono telemetry-num text-zinc-400">
+                <Battery className="w-3 h-3 text-emerald-400/80" />{pmBatteryLevel}%
               </span>
             )}
           </button>
 
-          {isPmConnected && (
-            <>
-              <button
-                type="button"
-                onClick={() => { setPowerMatchEnabled(prev => !prev); pidController.reset(); }}
-                title={tr('Uskladi otpor trenažera prema očitanju PowerMetra', 'Match trainer resistance to PowerMeter reading')}
-                className={`px-2 py-1.5 md:py-2 short:py-1 rounded-lg font-mono font-bold transition-all border text-[11px] shrink-0 ${
-                  powerMatchEnabled
-                    ? 'bg-violet-500 text-zinc-950 border-violet-400 shadow-[0_0_12px_rgba(139,92,246,0.3)]'
-                    : 'bg-zinc-950 text-violet-300 border-zinc-800 hover:bg-zinc-900'
-                }`}
-              >
-                P.MATCH {powerMatchEnabled ? 'ON' : 'OFF'}
-              </button>
-
-              <button
-                type="button"
-                onClick={togglePmDoublePower}
-                title={tr(
-                  'Udvostruči snagu jednostrane pedale (npr. Assioma UNO kada u Favero aplikaciji nije uključen Unified Channel L). Isključi ako Favero aplikacija već udvostručuje snagu!',
-                  'Double single-sided pedal power (e.g. Assioma UNO when Unified Channel L is off in the Favero app). Turn off if the Favero app already doubles power!'
-                )}
-                className={`px-2 py-1.5 md:py-2 short:py-1 rounded-lg font-mono font-bold transition-all border text-[11px] shrink-0 ${
-                  pmDoublePower
-                    ? 'bg-amber-400 text-zinc-950 border-amber-300'
-                    : 'bg-zinc-950 text-zinc-400 border-zinc-800 hover:bg-zinc-900 hover:text-zinc-200'
-                }`}
-              >
-                ×2 UNO {pmDoublePower ? 'ON' : 'OFF'}
-              </button>
-            </>
-          )}
-        </div>
-
-        <button
-          type="button"
-          onClick={connectHR}
-          className={`flex items-center gap-2 px-2.5 md:px-3 short:px-2.5 py-1.5 md:py-2 short:py-1 rounded-lg font-bold transition-all border text-xs shrink-0 ${
-            isHrConnected
-              ? 'bg-rose-500/12 text-rose-300 border-rose-500/35'
-              : 'bg-zinc-950 hover:bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700'
-          }`}
-        >
-          <span className={`w-2 h-2 rounded-full shrink-0 ${isHrConnected ? 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.9)]' : 'bg-zinc-600'}`} />
-          {bleConnectingType === 'hr' ? (
-            <Loader2 className="w-3.5 h-3.5 text-rose-400 animate-spin shrink-0" />
-          ) : (
-            <Heart className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-          )}
-          <span className="tracking-tight whitespace-nowrap">
-            {bleConnectingType === 'hr' ? tr('Spajam HR...', 'Connecting HR...') : tr('Pulsmetar', 'HR Monitor')}
-          </span>
-        </button>
-
-        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
-            onClick={connectZwiftClick}
-            title={
-              zwiftClickState.connected
-                ? tr('Spojen: {name} (klikni za odspajanje)', 'Connected: {name} (click to disconnect)', { name: zwiftClickState.deviceName })
-                : tr('Probudi Zwift Click pritiskom na tipku (plava LED pulsira) i klikni za spajanje', 'Wake Zwift Click by pressing a button (blue LED flashes) and click to connect')
-            }
-            className={`flex items-center gap-2 px-2.5 md:px-3 short:px-2.5 py-1.5 md:py-2 short:py-1 rounded-lg font-bold transition-all border text-xs shrink-0 ${
-              zwiftClickState.connected
-                ? 'bg-sky-500/12 text-sky-300 border-sky-500/35'
-                : 'bg-zinc-950 hover:bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700'
+            onClick={connectHR}
+            title={tr('Spoji BLE pulsmetar (Heart Rate)', 'Connect BLE Heart Rate monitor')}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 short:py-1 rounded-lg font-medium transition-colors border text-xs shrink-0 ${
+              isHrConnected
+                ? 'bg-zinc-850 text-zinc-100 border-zinc-700/90 hover:border-zinc-600'
+                : 'bg-zinc-950/80 hover:bg-zinc-900 text-zinc-400 hover:text-zinc-200 border-zinc-800/90'
             }`}
           >
-            <span className={`w-2 h-2 rounded-full shrink-0 ${zwiftClickState.connected ? 'bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.9)]' : 'bg-zinc-600'}`} />
-            {bleConnectingType === 'click' ? (
-              <Loader2 className="w-3.5 h-3.5 text-sky-400 animate-spin shrink-0" />
+            <span className={`w-2 h-2 rounded-full shrink-0 ${isHrConnected ? 'bg-rose-500' : 'bg-zinc-600'}`} />
+            {bleConnectingType === 'hr' ? (
+              <Loader2 className="w-3.5 h-3.5 text-rose-400 animate-spin shrink-0" />
             ) : (
-              <Gamepad2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <Heart className={`w-3.5 h-3.5 shrink-0 ${isHrConnected ? 'text-rose-500' : 'text-zinc-500'}`} />
             )}
-            <span className="tracking-tight whitespace-nowrap">
-              {bleConnectingType === 'click'
-                ? tr('Spajam Click...', 'Connecting Click...')
-                : zwiftClickState.connected
-                ? (zwiftClickState.deviceName || 'Zwift Click')
-                : 'Zwift Click'}
+            <span className="whitespace-nowrap">
+              {bleConnectingType === 'hr' ? tr('Spajam...', 'Connecting...') : tr('Puls', 'HR')}
             </span>
-            {zwiftClickState.connected && zwiftClickState.batteryLevel != null && (
-              <span className="text-[10px] font-mono telemetry-num text-volt-300 bg-volt-400/10 px-1.5 py-0.5 rounded border border-volt-400/25 flex items-center gap-0.5">
-                <Battery className="w-3 h-3" /> {zwiftClickState.batteryLevel}%
-              </span>
-            )}
           </button>
-          <button
-            type="button"
-            onClick={() => setShowClickSettings(v => !v)}
-            title={tr('Postavke virtualnog mjenjača i kalibracija Zwift Click tipki', 'Virtual shifting settings & Zwift Click button calibration')}
-            className={`p-1.5 md:p-2 short:p-1.5 rounded-lg border text-xs font-bold transition-colors shrink-0 ${
-              showClickSettings
-                ? 'bg-volt-400 text-zinc-950 border-volt-400'
-                : 'bg-zinc-950 hover:bg-zinc-900 text-zinc-400 hover:text-zinc-200 border-zinc-800'
-            }`}
-          >
-            <Settings2 className="w-3.5 h-3.5 md:w-4 md:h-4" />
-          </button>
-        </div>
 
-        <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={connectObc}
-            title={
-              obcState.connected
-                ? tr('Spojen OBC: {name} (klikni za odspajanje)', 'Connected OBC: {name} (click to disconnect)', { name: obcState.deviceName })
-                : tr('Spoji OpenBikeControl kontroler ili BikeControl aplikaciju preko BLE-a', 'Connect OpenBikeControl controller or BikeControl app via BLE')
-            }
-            className={`flex items-center gap-2 px-2.5 md:px-3 short:px-2.5 py-1.5 md:py-2 short:py-1 rounded-lg font-bold transition-all border text-xs shrink-0 ${
-              obcState.connected
-                ? 'bg-teal-500/12 text-teal-300 border-teal-500/35'
-                : 'bg-zinc-950 hover:bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700'
-            }`}
-          >
-            <span className={`w-2 h-2 rounded-full shrink-0 ${obcState.connected ? 'bg-teal-400 shadow-[0_0_8px_rgba(45,212,191,0.9)]' : 'bg-zinc-600'}`} />
-            {bleConnectingType === 'obc' ? (
-              <Loader2 className="w-3.5 h-3.5 text-teal-400 animate-spin shrink-0" />
-            ) : (
-              <Radio className="w-3.5 h-3.5 text-teal-400 shrink-0" />
-            )}
-            <span className="tracking-tight whitespace-nowrap">
-              {bleConnectingType === 'obc'
-                ? tr('Spajam OBC...', 'Connecting OBC...')
-                : obcState.connected
-                ? (obcState.deviceName || 'OBC')
-                : 'OBC'}
-            </span>
-            {obcState.connected && obcState.batteryLevel != null && (
-              <span className="text-[10px] font-mono telemetry-num text-teal-200 bg-teal-500/15 px-1.5 py-0.5 rounded border border-teal-400/30 flex items-center gap-0.5">
-                <Battery className="w-3 h-3" /> {obcState.batteryLevel}%
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowObcSettings(v => !v)}
-            title={tr('Postavke OpenBikeControl (OBC) protokola i haptike', 'OpenBikeControl (OBC) protocol & haptics settings')}
-            className={`p-1.5 md:p-2 short:p-1.5 rounded-lg border text-xs font-bold transition-colors shrink-0 ${
-              showObcSettings
-                ? 'bg-teal-400 text-zinc-950 border-teal-400'
-                : 'bg-zinc-950 hover:bg-zinc-900 text-zinc-400 hover:text-zinc-200 border-zinc-800'
-            }`}
-          >
-            <Settings2 className="w-3.5 h-3.5 md:w-4 md:h-4" />
-          </button>
-        </div>
+          {/* Konsolidirani Kontroleri & BLE Popover (Click, OBC, Power Match, x2 UNO, Auto-BLE, BLE Log) */}
+          <div className="relative shrink-0" ref={hardwareDrawerRef}>
+            {(() => {
+              const activeExtras =
+                (zwiftClickState.connected ? 1 : 0) +
+                (obcState.connected ? 1 : 0) +
+                (isPmConnected && powerMatchEnabled ? 1 : 0);
+              return (
+                <button
+                  type="button"
+                  onClick={() => setShowHardwareDrawer((v) => !v)}
+                  title={tr('Kontroleri (Zwift Click, OBC), Power Match, Auto-BLE i BLE Log', 'Controllers (Zwift Click, OBC), Power Match, Auto-BLE & BLE Log')}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 short:py-1 rounded-lg font-medium transition-colors border text-xs ${
+                    showHardwareDrawer
+                      ? 'bg-zinc-800 text-zinc-100 border-zinc-600'
+                      : hasRecentBleError
+                      ? 'bg-rose-500/15 text-rose-300 border-rose-500/35 hover:bg-rose-500/20'
+                      : 'bg-zinc-950/80 hover:bg-zinc-900 text-zinc-300 border-zinc-800/90'
+                  }`}
+                >
+                  {autoBleStatus.active ? (
+                    <Loader2 className="w-3.5 h-3.5 text-volt-400 animate-spin shrink-0" />
+                  ) : (
+                    <Settings2 className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                  )}
+                  <span className="hidden md:inline whitespace-nowrap">{tr('BLE & Oprema', 'BLE & Gear')}</span>
+                  {activeExtras > 0 && (
+                    <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-volt-400/15 text-volt-300">
+                      {activeExtras}
+                    </span>
+                  )}
+                  {hasRecentBleError && <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse" />}
+                </button>
+              );
+            })()}
 
-        <div className="ml-auto flex items-center gap-1.5 shrink-0">
-          {autoBleEnabled && (() => {
-            const knownRoles = BLE_SENSOR_ROLES.filter((r) => Boolean(knownBleDevices[r]));
-            if (knownRoles.length === 0) return null;
-            const connectedKnown = knownRoles.filter((r) => (
-              r === 'trainer' ? isPowerConnected
-                : r === 'pm' ? isPmConnected
-                : r === 'hr' ? isHrConnected
-                : r === 'click' ? zwiftClickState.connected
-                : obcState.connected
-            )).length;
-            const allKnownConnected = connectedKnown === knownRoles.length;
-            return (
-              <button
-                type="button"
-                onClick={() => {
-                  if (autoBleStatus.active) {
-                    stopAutoBleScan('user_stop');
-                  } else if (allKnownConnected) {
-                    openBleDiagnosticModal();
-                  } else {
-                    startAutoBleScan({ clearManualSkips: true, userInitiated: true });
-                  }
-                }}
-                title={
-                  autoBleStatus.active
-                    ? tr('Auto-BLE osluškuje poznate senzore — klikni za zaustavljanje', 'Auto-BLE is listening for known sensors — click to stop')
-                    : allKnownConnected
-                    ? tr('Svi poznati senzori spojeni (klikni za Garaža Auto-BLE postavke)', 'All known sensors connected (click for Garage Auto-BLE settings)')
-                    : tr('Pokreni Auto-BLE spajanje poznatih senzora', 'Start Auto-BLE connection for known sensors')
-                }
-                className={`flex items-center gap-1.5 px-2 py-1.5 md:py-2 short:py-1 rounded-lg border font-mono text-[11px] font-bold uppercase tracking-wider transition-all ${
-                  autoBleStatus.active
-                    ? 'bg-sky-500/15 text-sky-300 border-sky-400/45 shadow-[0_0_10px_rgba(56,189,248,0.2)]'
-                    : allKnownConnected
-                    ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/15'
-                    : 'bg-zinc-950 hover:bg-zinc-900 text-sky-300 border-sky-500/35'
-                }`}
-              >
-                {autoBleStatus.active ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <BluetoothConnected className="w-3.5 h-3.5" />
+            {showHardwareDrawer && (
+              <div className="absolute top-full right-0 sm:right-auto sm:left-0 mt-1.5 w-[310px] sm:w-[350px] rounded-xl bg-zinc-900/95 backdrop-blur-md border border-zinc-800 shadow-2xl p-3 z-50 flex flex-col gap-2.5 animate-in fade-in zoom-in-95 duration-150">
+                <div className="flex items-center justify-between pb-1.5 border-b border-zinc-800/80">
+                  <span className="text-[11px] font-semibold text-zinc-300 uppercase tracking-wider">
+                    {tr('Kontroleri & BLE opcije', 'Controllers & BLE')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowHardwareDrawer(false)}
+                    className="p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {/* Zwift Click */}
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={connectZwiftClick}
+                    className={`flex-1 flex items-center justify-between px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors ${
+                      zwiftClickState.connected
+                        ? 'bg-zinc-850 text-zinc-100 border-zinc-700'
+                        : 'bg-zinc-950 hover:bg-zinc-850 text-zinc-300 border-zinc-800'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${zwiftClickState.connected ? 'bg-sky-400' : 'bg-zinc-600'}`} />
+                      {bleConnectingType === 'click' ? (
+                        <Loader2 className="w-3.5 h-3.5 text-sky-400 animate-spin shrink-0" />
+                      ) : (
+                        <Gamepad2 className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                      )}
+                      <span className="truncate">
+                        {bleConnectingType === 'click'
+                          ? tr('Spajam Click...', 'Connecting Click...')
+                          : zwiftClickState.connected
+                          ? (zwiftClickState.deviceName || 'Zwift Click')
+                          : 'Zwift Click'}
+                      </span>
+                    </span>
+                    {zwiftClickState.connected && zwiftClickState.batteryLevel != null && (
+                      <span className="text-[10px] font-mono text-zinc-400 flex items-center gap-0.5 shrink-0">
+                        <Battery className="w-3 h-3 text-volt-400" /> {zwiftClickState.batteryLevel}%
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowClickSettings((v) => !v);
+                      setShowHardwareDrawer(false);
+                    }}
+                    title={tr('Postavke virtualnog mjenjača i Zwift Click tipki', 'Virtual shifting & Zwift Click settings')}
+                    className={`p-2 rounded-lg border transition-colors ${
+                      showClickSettings
+                        ? 'bg-volt-400 text-zinc-950 border-volt-400'
+                        : 'bg-zinc-950 hover:bg-zinc-850 text-zinc-400 hover:text-zinc-200 border-zinc-800'
+                    }`}
+                  >
+                    <Settings2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {/* OpenBikeControl (OBC) */}
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={connectObc}
+                    className={`flex-1 flex items-center justify-between px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors ${
+                      obcState.connected
+                        ? 'bg-zinc-850 text-zinc-100 border-zinc-700'
+                        : 'bg-zinc-950 hover:bg-zinc-850 text-zinc-300 border-zinc-800'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${obcState.connected ? 'bg-teal-400' : 'bg-zinc-600'}`} />
+                      {bleConnectingType === 'obc' ? (
+                        <Loader2 className="w-3.5 h-3.5 text-teal-400 animate-spin shrink-0" />
+                      ) : (
+                        <Radio className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                      )}
+                      <span className="truncate">
+                        {bleConnectingType === 'obc'
+                          ? tr('Spajam OBC...', 'Connecting OBC...')
+                          : obcState.connected
+                          ? (obcState.deviceName || 'OpenBikeControl')
+                          : 'OpenBikeControl (OBC)'}
+                      </span>
+                    </span>
+                    {obcState.connected && obcState.batteryLevel != null && (
+                      <span className="text-[10px] font-mono text-zinc-400 flex items-center gap-0.5 shrink-0">
+                        <Battery className="w-3 h-3 text-teal-400" /> {obcState.batteryLevel}%
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowObcSettings((v) => !v);
+                      setShowHardwareDrawer(false);
+                    }}
+                    title={tr('Postavke OpenBikeControl protokola i haptike', 'OpenBikeControl protocol & haptics settings')}
+                    className={`p-2 rounded-lg border transition-colors ${
+                      showObcSettings
+                        ? 'bg-teal-400 text-zinc-950 border-teal-400'
+                        : 'bg-zinc-950 hover:bg-zinc-850 text-zinc-400 hover:text-zinc-200 border-zinc-800'
+                    }`}
+                  >
+                    <Settings2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {/* PowerMeter napredne opcije (Power Match + x2 UNO) */}
+                {isPmConnected && (
+                  <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-zinc-800/80">
+                    <button
+                      type="button"
+                      onClick={() => { setPowerMatchEnabled(prev => !prev); pidController.reset(); }}
+                      className={`px-2.5 py-2 rounded-lg font-mono text-[11px] font-semibold border transition-colors ${
+                        powerMatchEnabled
+                          ? 'bg-volt-400 text-zinc-950 border-volt-400'
+                          : 'bg-zinc-950 text-zinc-300 border-zinc-800 hover:bg-zinc-850'
+                      }`}
+                    >
+                      P.MATCH {powerMatchEnabled ? 'ON' : 'OFF'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={togglePmDoublePower}
+                      className={`px-2.5 py-2 rounded-lg font-mono text-[11px] font-semibold border transition-colors ${
+                        pmDoublePower
+                          ? 'bg-amber-400 text-zinc-950 border-amber-300'
+                          : 'bg-zinc-950 text-zinc-300 border-zinc-800 hover:bg-zinc-850'
+                      }`}
+                    >
+                      ×2 UNO {pmDoublePower ? 'ON' : 'OFF'}
+                    </button>
+                  </div>
                 )}
-                <span className="hidden lg:inline">
-                  Auto {connectedKnown}/{knownRoles.length}
-                </span>
-              </button>
-            );
-          })()}
 
+                {/* Auto-BLE + BLE Dijagnostika */}
+                <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-zinc-800/80">
+                  {autoBleEnabled && (() => {
+                    const knownRoles = BLE_SENSOR_ROLES.filter((r) => Boolean(knownBleDevices[r]));
+                    const connectedKnown = knownRoles.filter((r) => (
+                      r === 'trainer' ? isPowerConnected
+                        : r === 'pm' ? isPmConnected
+                        : r === 'hr' ? isHrConnected
+                        : r === 'click' ? zwiftClickState.connected
+                        : obcState.connected
+                    )).length;
+                    const allKnownConnected = knownRoles.length > 0 && connectedKnown === knownRoles.length;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (autoBleStatus.active) {
+                            stopAutoBleScan('user_stop');
+                          } else if (allKnownConnected || knownRoles.length === 0) {
+                            setShowHardwareDrawer(false);
+                            openBleDiagnosticModal();
+                          } else {
+                            startAutoBleScan({ clearManualSkips: true, userInitiated: true });
+                          }
+                        }}
+                        className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors ${
+                          autoBleStatus.active
+                            ? 'bg-volt-400/15 text-volt-300 border-volt-400/35'
+                            : 'bg-zinc-950 hover:bg-zinc-850 text-zinc-300 border-zinc-800'
+                        }`}
+                      >
+                        {autoBleStatus.active ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <BluetoothConnected className="w-3.5 h-3.5 text-volt-400" />
+                        )}
+                        <span>Auto {connectedKnown}/{knownRoles.length}</span>
+                      </button>
+                    );
+                  })()}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowHardwareDrawer(false);
+                      openBleDiagnosticModal();
+                    }}
+                    className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors ${
+                      !autoBleEnabled ? 'col-span-2' : ''
+                    } ${
+                      hasRecentBleError
+                        ? 'bg-rose-500/15 text-rose-300 border-rose-500/35'
+                        : 'bg-zinc-950 hover:bg-zinc-850 text-zinc-300 border-zinc-800'
+                    }`}
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>BLE Log</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Suptilni naziv sesije samo kad ima dovoljno prostora (XL+) */}
+          <div className="hidden xl:flex items-center min-w-0 px-2 border-l border-zinc-800/80 ml-1">
+            <span className="text-xs font-medium text-zinc-400 truncate max-w-[180px]" title={workoutFromCalendar ? workoutFromCalendar.title : tr('Slobodna Vožnja', 'Free Ride')}>
+              {workoutFromCalendar ? workoutFromCalendar.title : tr('Slobodna Vožnja', 'Free Ride')}
+            </span>
+          </div>
+        </div>
+
+        {/* DESNA ZONA: Uvijek fiksno vidljive ključne kontrole (Intervali, Auto-Pause, Mini-HUD, Fullscreen, Zatvori) */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {workoutRecipe.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setShowIntervalList((v) => !v)}
+              title={
+                showIntervalList
+                  ? tr('Sakrij popis intervala', 'Hide intervals list')
+                  : tr('Prikaži popis intervala', 'Show intervals list')
+              }
+              className={`flex items-center gap-1.5 px-2 py-1.5 short:py-1 rounded-lg border text-xs font-medium transition-colors ${
+                showIntervalList
+                  ? 'bg-volt-400/15 text-volt-300 border-volt-400/35'
+                  : 'bg-zinc-950/80 hover:bg-zinc-900 text-zinc-400 hover:text-zinc-200 border-zinc-800/90'
+              }`}
+            >
+              <ListChecks className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden xl:inline whitespace-nowrap">{tr('Intervali', 'Intervals')}</span>
+            </button>
+          )}
           <button
             type="button"
-            onClick={openBleDiagnosticModal}
-            title={tr('BLE Dijagnostika, povijest grešaka i rezervno traženje Assioma pedala', 'BLE Diagnostics, error history & fallback scan for Assioma pedals')}
-            className={`flex items-center gap-1.5 px-2 py-1.5 md:py-2 short:py-1 rounded-lg border font-mono text-[11px] font-bold uppercase tracking-wider transition-all ${
-              hasRecentBleError
-                ? 'bg-rose-500/15 text-rose-300 border-rose-500/40 hover:bg-rose-500/25'
-                : 'bg-zinc-950 hover:bg-zinc-900 text-zinc-400 hover:text-violet-300 border-zinc-800'
+            onClick={toggleAutoPause}
+            title={
+              autoPauseEnabled
+                ? tr('Auto-Pauza uključena (3s bez pedaliranja) — klikni za isključivanje', 'Auto-Pause ON (3s without pedaling) — click to disable')
+                : tr('Auto-Pauza isključena — klikni za uključivanje', 'Auto-Pause OFF — click to enable')
+            }
+            className={`flex items-center gap-1.5 px-2 py-1.5 short:py-1 rounded-lg border text-xs font-medium transition-colors ${
+              isAutoPaused && !isPlaying
+                ? 'bg-amber-500/20 text-amber-300 border-amber-400/50 animate-pulse'
+                : autoPauseEnabled
+                ? 'bg-zinc-950/80 hover:bg-zinc-900 text-zinc-200 border-zinc-800/90'
+                : 'bg-zinc-950/60 hover:bg-zinc-900 text-zinc-500 border-zinc-800/70'
             }`}
           >
-            <FileText className="w-3.5 h-3.5" />
-            <span className="hidden lg:inline">BLE Log</span>
-            {hasRecentBleError && <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse" />}
+            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isAutoPaused && !isPlaying ? 'bg-amber-400' : autoPauseEnabled ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
+            <span className="font-mono text-[11px]">{autoPauseEnabled ? 'Auto 3s' : 'Auto OFF'}</span>
           </button>
 
           <button
@@ -4488,53 +5208,46 @@ export default function TrainerTab({
               miniHud.isPipOpen
                 ? tr('Zatvori Mini-HUD i vrati puni Cockpit (tipka P / Esc)', 'Close Mini-HUD and return to full Cockpit (key P / Esc)')
                 : isDesktopApp
-                ? tr('Prebaci u rub-do-ruba Mini-HUD traku (uvijek na vrhu iznad browsera, tipka P)', 'Switch to edge-to-edge Mini-HUD bar (always-on-top over browser, key P)')
-                : tr('Otvori lebdeći Mini-HUD preko videa / drugih prozora (tipka P)', 'Open floating Mini-HUD over video / other apps (key P)')
+                ? tr('Prebaci u rub-do-ruba Mini-HUD traku (tipka P)', 'Switch to edge-to-edge Mini-HUD bar (key P)')
+                : tr('Otvori lebdeći Mini-HUD (tipka P)', 'Open floating Mini-HUD (key P)')
             }
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 md:py-2 short:py-1 rounded-lg border font-mono text-[11px] font-bold uppercase tracking-wider transition-all ${
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 short:py-1 rounded-lg border text-xs font-medium transition-colors ${
               miniHud.isPipOpen
-                ? 'bg-volt-400/15 text-volt-400 border-volt-400/40 shadow-[0_0_12px_rgba(var(--accent-400),0.2)]'
-                : 'bg-zinc-950 hover:bg-zinc-900 text-zinc-300 hover:text-volt-400 border-zinc-800'
+                ? 'bg-volt-400/15 text-volt-300 border-volt-400/35'
+                : 'bg-zinc-950/80 hover:bg-zinc-900 text-zinc-300 hover:text-zinc-100 border-zinc-800/90'
             }`}
           >
-            <PictureInPicture2 className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">{miniHud.isPipOpen ? 'HUD ON' : 'Mini-HUD'}</span>
+            <PictureInPicture2 className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden lg:inline whitespace-nowrap">{miniHud.isPipOpen ? 'HUD ON' : 'Mini-HUD'}</span>
           </button>
 
           <button
             type="button"
             onClick={toggleFullscreen}
             title={isFullscreen ? tr('Izađi iz punog zaslona (tipka F ili Esc)', 'Exit fullscreen (key F or Esc)') : tr('Puni zaslon za TV / garažu (tipka F)', 'TV / garage fullscreen mode (key F)')}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 md:py-2 short:py-1 rounded-lg border font-mono text-[11px] font-bold uppercase tracking-wider transition-all ${
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 short:py-1 rounded-lg border text-xs font-medium transition-colors ${
               isFullscreen
-                ? 'bg-volt-400/15 text-volt-400 border-volt-400/40'
-                : 'bg-zinc-950 hover:bg-zinc-900 text-zinc-300 hover:text-volt-400 border-zinc-800'
+                ? 'bg-volt-400/15 text-volt-300 border-volt-400/35'
+                : 'bg-zinc-850 hover:bg-zinc-800 text-zinc-100 border-zinc-700/90'
             }`}
           >
-            {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-            <span className="hidden xl:inline">{isFullscreen ? tr('Izlaz', 'Exit') : tr('TV Puni zaslon', 'TV Fullscreen')}</span>
+            {isFullscreen ? <Minimize2 className="w-3.5 h-3.5 shrink-0" /> : <Maximize2 className="w-3.5 h-3.5 shrink-0" />}
+            <span className="hidden md:inline whitespace-nowrap">{isFullscreen ? tr('Izlaz', 'Exit') : tr('Puni zaslon', 'Fullscreen')}</span>
           </button>
 
-          <div className="flex items-center bg-zinc-950 rounded-lg border border-zinc-800 overflow-hidden shrink-0">
-            <div className="px-2.5 md:px-3 py-1.5 md:py-2 short:py-1 text-zinc-500 font-mono text-[11px] md:text-xs truncate max-w-[135px] lg:max-w-[220px]">
-              <span className="hidden lg:inline text-zinc-600">{tr('SESIJA // ', 'SESSION // ')}</span>
-              <span className="text-zinc-100 font-sans font-bold uppercase tracking-tight">
-                {workoutFromCalendar ? workoutFromCalendar.title : tr('Slobodna Vožnja', 'Free Ride')}
-              </span>
-            </div>
-            {onClose && (
-              <button
-                type="button"
-                onClick={() => {
-                  exitAllFullscreen();
-                  onClose();
-                }}
-                className="px-2.5 md:px-3 py-1.5 md:py-2 short:py-1 bg-zinc-900 hover:bg-zinc-800 hover:text-white transition-colors text-zinc-400 font-bold text-xs border-l border-zinc-800 flex items-center gap-1.5"
-              >
-                <X className="w-3.5 h-3.5 md:w-4 md:h-4" /> <span className="hidden lg:inline">{tr('Zatvori', 'Close')}</span>
-              </button>
-            )}
-          </div>
+          {onClose && (
+            <button
+              type="button"
+              onClick={() => {
+                exitAllFullscreen();
+                onClose();
+              }}
+              title={tr('Zatvori trenažer', 'Close trainer')}
+              className="p-1.5 short:p-1 rounded-lg bg-zinc-950/80 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 border border-zinc-800/90 transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -4930,8 +5643,39 @@ export default function TrainerTab({
       )}
 
       {/* GLAVNI TELEMETRIJSKI GRID */}
-      <div className="grid grid-cols-1 md:grid-cols-2 md:short:grid-cols-3 lg:grid-cols-3 gap-2 md:gap-3 short:gap-1.5 flex-[1.15] min-h-0" style={{ minHeight: 0 }}>
-        <div className="md:col-span-2 md:short:col-span-2 lg:col-span-2 carbon-panel bg-telemetry-grid rounded-xl p-2.5 md:p-4 short:p-2.5 vshort:p-2 flex flex-col relative overflow-hidden min-h-0">
+      <div
+        className={`grid gap-2 md:gap-3 short:gap-1.5 flex-[1.15] min-h-0 ${
+          workoutRecipe.length > 1 && showIntervalList
+            ? 'grid-cols-1 md:short:grid-cols-[235px_minmax(0,1fr)_205px] lg:grid-cols-[248px_minmax(0,1fr)_215px] xl:grid-cols-[276px_minmax(0,1fr)_240px]'
+            : 'grid-cols-1 md:grid-cols-2 md:short:grid-cols-3 lg:grid-cols-3'
+        }`}
+        style={{ minHeight: 0 }}
+      >
+        {workoutRecipe.length > 1 && showIntervalList && (
+          <div className="order-3 md:short:order-1 lg:order-1 min-h-0 max-h-[190px] md:short:max-h-none lg:max-h-none">
+            <TrainerIntervalList
+              workoutRecipe={workoutRecipe}
+              currentStepIndex={currentStepIndex}
+              stepElapsed={stepElapsed}
+              stepRemaining={stepRemaining}
+              ftpValue={ftpValue}
+              ergIntensity={ergIntensity}
+              stepCompletionMap={stepCompletionMap}
+              isPlaying={isPlaying}
+              isFinished={isFinished}
+              displayStepName={displayStepName}
+              onClose={() => setShowIntervalList(false)}
+            />
+          </div>
+        )}
+
+        <div
+          className={`${
+            workoutRecipe.length > 1 && showIntervalList
+              ? 'order-1 md:short:order-2 lg:order-2'
+              : 'md:col-span-2 md:short:col-span-2 lg:col-span-2'
+          } carbon-panel bg-telemetry-grid rounded-xl p-2.5 md:p-4 short:p-2.5 vshort:p-2 flex flex-col relative overflow-hidden min-h-0`}
+        >
           <div className={`absolute top-0 left-0 w-full h-[3px] ${getZoneColorForTrainer(currentStep.power)} transition-colors duration-500`} />
 
           {/* PLUTAJUĆI HUD ZA PROMJENU VIRTUALNE BRZINE / ZWIFT CLICK */}
@@ -4959,41 +5703,41 @@ export default function TrainerTab({
 
           <div className="flex justify-between items-start w-full z-10 shrink-0 gap-2">
             <div className="flex items-center gap-1.5 md:gap-2 mt-0.5 flex-wrap">
-              <span className="text-zinc-400 font-mono font-bold uppercase tracking-[0.18em] text-[10px] md:text-xs short:text-[10px]">
+              <span className="text-zinc-400 font-medium uppercase tracking-wider text-[11px] short:text-[10px]">
                 {usePmAsPrimary
-                  ? `${tr('PM SNAGA', 'PM POWER')}${pmDoublePower ? ' (×2)' : ''}`
-                  : (isPowerConnected ? tr('SNAGA TRENAŽERA', 'TRAINER POWER') : tr('SNAGA // WATTS', 'POWER // WATTS'))}
+                  ? `${tr('PM Snaga', 'PM Power')}${pmDoublePower ? ' (×2)' : ''}`
+                  : (isPowerConnected ? tr('Snaga trenažera', 'Trainer Power') : tr('Snaga', 'Power'))}
               </span>
               {powerMatchEnabled && isPmConnected && !(halfPowerDetected && !pmDoublePower) && (
-                <span className="bg-violet-500/15 text-violet-300 text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border border-violet-500/30">
-                  PID MATCH
+                <span className="inline-flex items-center gap-1 bg-zinc-950/90 text-zinc-300 text-[10px] font-mono font-medium px-1.5 py-0.5 rounded border border-zinc-800">
+                  <span className="w-1.5 h-1.5 rounded-full bg-violet-400" /> PID Match
                 </span>
               )}
               {!powerMatchEnabled && isPmConnected && isPowerConnected && (
-                <span className="bg-sky-500/10 text-sky-300 text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border border-sky-500/25">
-                  {tr('TRENAŽER RAW', 'TRAINER RAW')}
+                <span className="inline-flex items-center gap-1 bg-zinc-950/90 text-zinc-400 text-[10px] font-mono font-medium px-1.5 py-0.5 rounded border border-zinc-800">
+                  <span className="w-1.5 h-1.5 rounded-full bg-sky-400" /> {tr('Trenažer RAW', 'Trainer RAW')}
                 </span>
               )}
               {zwiftClickState.connected && (
-                <span className="bg-volt-400/10 text-volt-300 text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border border-volt-400/25">
-                  CLICK READY
+                <span className="inline-flex items-center gap-1 bg-zinc-950/90 text-zinc-300 text-[10px] font-mono font-medium px-1.5 py-0.5 rounded border border-zinc-800">
+                  <span className="w-1.5 h-1.5 rounded-full bg-sky-400" /> Click
                 </span>
               )}
               {obcState.connected && (
-                <span className="bg-teal-500/10 text-teal-300 text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border border-teal-500/25">
-                  OBC READY
+                <span className="inline-flex items-center gap-1 bg-zinc-950/90 text-zinc-300 text-[10px] font-mono font-medium px-1.5 py-0.5 rounded border border-zinc-800">
+                  <span className="w-1.5 h-1.5 rounded-full bg-teal-400" /> OBC
                 </span>
               )}
             </div>
 
-            <div className="flex items-center gap-1 md:gap-1.5 bg-zinc-950 p-1 short:p-0.5 rounded-lg border border-zinc-800 shrink-0">
+            <div className="flex items-center gap-1 md:gap-1.5 bg-zinc-950/90 p-0.5 rounded-lg border border-zinc-800/90 shrink-0">
               <button
                 onClick={toggleMode}
                 title={tr('Prebaci između ERG i RES (Virtual Shifting) moda (tipka M)', 'Switch between ERG and RES (Virtual Shifting) mode (key M)')}
-                className={`flex items-center gap-1 px-2.5 py-1 md:px-3 md:py-1.5 short:px-2 short:py-0.5 rounded-md text-[10px] md:text-xs font-mono font-bold uppercase tracking-wider transition-all active:scale-95 ${
+                className={`flex items-center gap-1 px-2.5 py-1 md:px-3 md:py-1.5 short:px-2 short:py-0.5 rounded-md text-[10px] md:text-xs font-mono font-semibold uppercase tracking-wider transition-colors active:scale-95 ${
                   controlMode === 'ERG'
-                    ? 'bg-volt-400/15 text-volt-300 border border-volt-400/35'
-                    : 'bg-sky-500/15 text-sky-300 border border-sky-500/35'
+                    ? 'bg-volt-400/15 text-volt-300 border border-volt-400/30'
+                    : 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
                 }`}
               >
                 <Settings2 className="w-3 h-3 md:w-3.5 md:h-3.5" />
@@ -5031,13 +5775,13 @@ export default function TrainerTab({
 
           <div className="flex flex-col flex-1 items-center justify-center min-h-0 w-full z-10 py-1 short:py-0.5">
             <div className="flex items-baseline gap-2 md:gap-3 shrink-1 min-h-0">
-              <div className={`text-[clamp(48px,11.5vh,152px)] short:text-[clamp(42px,9.8vh,98px)] vshort:text-[clamp(36px,8.6vh,72px)] font-display font-bold telemetry-num leading-[0.9] tracking-tight transition-colors ${controlMode === 'RES' && isPlaying ? 'text-sky-400 drop-shadow-[0_0_16px_rgba(56,189,248,0.35)]' : getPowerColor()}`}>
+              <div className={`text-[clamp(48px,11.5vh,152px)] short:text-[clamp(42px,9.8vh,98px)] vshort:text-[clamp(36px,8.6vh,72px)] font-display font-bold telemetry-num leading-[0.9] tracking-tight transition-colors ${controlMode === 'RES' && isPlaying ? 'text-sky-400' : getPowerColor()}`}>
                 {displayPower}
               </div>
               <div className="flex flex-col items-start pb-1">
-                <span className="text-lg md:text-2xl lg:text-3xl short:text-xl font-mono font-bold text-zinc-500 leading-none">W</span>
+                <span className="text-lg md:text-2xl lg:text-3xl short:text-xl font-mono font-semibold text-zinc-500 leading-none">W</span>
                 {profile?.weight > 0 && (
-                  <span className="text-[10px] md:text-xs short:text-[10px] font-mono telemetry-num text-zinc-400 mt-1 bg-zinc-950/90 px-1.5 py-0.5 rounded border border-zinc-800">
+                  <span className="text-[10px] md:text-xs short:text-[10px] font-mono telemetry-num text-zinc-400 mt-1 bg-zinc-950/80 px-1.5 py-0.5 rounded border border-zinc-800/80">
                     {(displayPower / profile.weight).toFixed(2)} W/kg
                   </span>
                 )}
@@ -5046,10 +5790,10 @@ export default function TrainerTab({
 
             {isPmConnected && isPowerConnected && (
               <div className="text-[11px] short:text-[10px] font-mono telemetry-num text-zinc-400 mb-0.5 flex items-center gap-2 flex-wrap justify-center">
-                <span>{tr('TRENAŽER:', 'TRAINER:')} <strong className="text-zinc-200">{currentPower}W</strong></span>
-                <span className="text-zinc-700">|</span>
-                <span>{tr('PEDALE', 'PEDALS')}{pmDoublePower ? '(×2)' : ''}: <strong className="text-violet-300">{effectivePmPower}W</strong></span>
-                <span className="text-zinc-700">|</span>
+                <span>{tr('Trenažer:', 'Trainer:')} <strong className="text-zinc-200">{currentPower}W</strong></span>
+                <span className="text-zinc-700">·</span>
+                <span>{tr('Pedale', 'Pedals')}{pmDoublePower ? '(×2)' : ''}: <strong className="text-violet-300">{effectivePmPower}W</strong></span>
+                <span className="text-zinc-700">·</span>
                 <span>
                   Δ{' '}
                   <strong className={Math.abs(effectivePmPower - currentPower) > 15 ? 'text-amber-400' : 'text-volt-400'}>
@@ -5059,7 +5803,7 @@ export default function TrainerTab({
               </div>
             )}
 
-            <div className="w-full max-w-lg mt-1 md:mt-2 short:mt-1 bg-zinc-950/90 px-3.5 md:px-5 short:px-3 py-2 md:py-2.5 short:py-1.5 vshort:py-1 rounded-lg border border-zinc-800 shrink-0">
+            <div className="w-full max-w-lg mt-1 md:mt-2 short:mt-1 bg-zinc-950/75 px-3.5 md:px-5 short:px-3 py-2 md:py-2.5 short:py-1.5 vshort:py-1 rounded-lg border border-zinc-800/80 shrink-0">
               {controlMode === 'ERG' ? (
                 !hasValidFtp ? (
                   <span className="text-rose-400 font-mono font-bold text-xs md:text-sm flex items-center justify-center gap-2">
@@ -5097,7 +5841,7 @@ export default function TrainerTab({
                     <div className="flex flex-col gap-1.5 short:gap-1">
                       <div className="flex items-center justify-between gap-2 text-xs md:text-sm short:text-xs font-mono telemetry-num">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-zinc-500 text-[10px] md:text-xs short:text-[10px] uppercase">{tr('CILJ', 'TARGET')}</span>
+                          <span className="text-zinc-500 text-[10px] md:text-xs short:text-[10px] uppercase">{tr('Cilj', 'Target')}</span>
                           <span className="text-zinc-100 font-bold text-sm md:text-base short:text-sm">
                             {isStepRange ? `${minTargetWatts}–${maxTargetWatts} W` : `${activeTargetPower} W`}
                           </span>
@@ -5106,14 +5850,14 @@ export default function TrainerTab({
                           )}
                         </div>
 
-                        <span className={`text-[10px] md:text-xs short:text-[10px] font-bold px-2 py-0.5 rounded border ${
+                        <span className={`text-[10px] md:text-xs short:text-[10px] font-semibold px-2 py-0.5 rounded border ${
                           !isPlaying && displayPower === 0
                             ? 'text-zinc-500 border-zinc-800 bg-zinc-900'
                             : isLocked
-                            ? 'text-volt-400 border-volt-400/35 bg-volt-400/10'
+                            ? 'text-volt-400 border-volt-400/30 bg-volt-400/10'
                             : absDelta <= 22
-                            ? 'text-amber-300 border-amber-500/35 bg-amber-500/10'
-                            : 'text-rose-400 border-rose-500/35 bg-rose-500/10'
+                            ? 'text-amber-300 border-amber-500/30 bg-amber-500/10'
+                            : 'text-rose-400 border-rose-500/30 bg-rose-500/10'
                         }`}>
                           {!isPlaying && displayPower === 0
                             ? 'READY'
@@ -5123,26 +5867,26 @@ export default function TrainerTab({
                         </span>
 
                         <div className="flex items-center gap-1 text-right">
-                          <span className="text-zinc-500 text-[10px] md:text-xs short:text-[10px] uppercase">{tr('SLJEDEĆI', 'NEXT')}</span>
+                          <span className="text-zinc-500 text-[10px] md:text-xs short:text-[10px] uppercase">{tr('Sljedeći', 'Next')}</span>
                           <span className="text-zinc-300 font-bold text-xs md:text-sm short:text-xs">
-                            {nextWattsStr !== null ? nextWattsStr : tr('KRAJ', 'END')}
+                            {nextWattsStr !== null ? nextWattsStr : tr('Kraj', 'End')}
                           </span>
                         </div>
                       </div>
 
                       {/* Horizontalni Target Lock indikator (±35 W raspon) */}
-                      <div className="relative h-2 short:h-1.5 w-full rounded-full bg-zinc-900 border border-zinc-800 overflow-hidden">
-                        <div className="absolute inset-y-0 left-[38.5%] right-[38.5%] bg-volt-400/15 border-x border-volt-400/30" />
-                        <div className="absolute inset-y-0 left-1/2 w-px bg-zinc-500/70 -translate-x-1/2" />
+                      <div className="relative h-2 short:h-1.5 w-full rounded-full bg-zinc-900 border border-zinc-800/80 overflow-hidden">
+                        <div className="absolute inset-y-0 left-[38.5%] right-[38.5%] bg-volt-400/15 border-x border-volt-400/25" />
+                        <div className="absolute inset-y-0 left-1/2 w-px bg-zinc-500/60 -translate-x-1/2" />
                         <div
                           className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 short:w-2.5 short:h-2.5 rounded-full transition-all duration-300 ${
                             !isPlaying && displayPower === 0
                               ? 'bg-zinc-600'
                               : absDelta <= 8
-                              ? 'bg-volt-400 shadow-[0_0_10px_rgba(var(--accent-400),0.9)]'
+                              ? 'bg-volt-400'
                               : absDelta <= 22
-                              ? 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.8)]'
-                              : 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.8)]'
+                              ? 'bg-amber-400'
+                              : 'bg-rose-500'
                           }`}
                           style={{ left: `${needlePct}%` }}
                         />
@@ -5154,20 +5898,20 @@ export default function TrainerTab({
                 <div className="flex flex-col items-center gap-1.5 short:gap-1 py-0.5">
                   <div className="flex items-center gap-2.5 flex-wrap justify-center leading-tight font-mono telemetry-num">
                     <span className="text-zinc-200 font-bold text-xs md:text-sm short:text-xs">
-                      {tr('BRZINA', 'GEAR')} <span className="text-volt-400 text-sm md:text-base short:text-sm">{virtualGear}</span>
+                      {tr('Brzina', 'Gear')} <span className="text-volt-400 text-sm md:text-base short:text-sm">{virtualGear}</span>
                       <span className="text-zinc-500 text-xs">/{VIRTUAL_GEAR_MAX}</span>
                     </span>
-                    <span className="text-zinc-700">|</span>
-                    <span className="text-sky-300 text-xs md:text-sm short:text-xs font-bold">
+                    <span className="text-zinc-700">·</span>
+                    <span className="text-sky-300 text-xs md:text-sm short:text-xs font-semibold">
                       {resPhysicsMode === 'SIM'
-                        ? `${tr('NAGIB', 'GRADE')} ${simulatedGrade > 0 ? '+' : ''}${simulatedGrade.toFixed(1)}%`
-                        : `${tr('OTPOR', 'RESISTANCE')} ${resistanceLevel}%`}
+                        ? `${tr('Nagib', 'Grade')} ${simulatedGrade > 0 ? '+' : ''}${simulatedGrade.toFixed(1)}%`
+                        : `${tr('Otpor', 'Resistance')} ${resistanceLevel}%`}
                     </span>
                     <button
                       type="button"
                       onClick={toggleResPhysicsMode}
                       title={tr('Prebaci način otpora između linearne kočnice (0x04) i simulacije nagiba (0x11)', 'Switch resistance mode between linear brake (0x04) and grade simulation (0x11)')}
-                      className="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-700 transition-colors"
+                      className="text-[10px] font-mono font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-700 transition-colors"
                     >
                       {resPhysicsMode === 'SIM' ? 'SIM 0x11' : 'RES 0x04'}
                     </button>
@@ -5182,7 +5926,7 @@ export default function TrainerTab({
                           key={g}
                           className={`h-1.5 short:h-1 rounded-sm transition-all ${
                             isCurrent
-                              ? 'w-3 bg-volt-400 shadow-[0_0_8px_rgba(var(--accent-400),0.85)]'
+                              ? 'w-3 bg-volt-400'
                               : active
                               ? 'w-1.5 bg-sky-400/70'
                               : 'w-1 bg-zinc-800'
@@ -5197,14 +5941,14 @@ export default function TrainerTab({
           </div>
         </div>
 
-        <div className="flex sm:flex-col md:flex-row md:short:flex-col lg:flex-col gap-2 md:gap-3 short:gap-1.5 shrink-1 min-h-0">
-          <div className="carbon-panel rounded-xl p-2.5 md:p-3.5 short:p-2 vshort:py-1.5 vshort:px-2.5 flex-1 flex flex-col justify-between relative group hover:border-rose-500/40 transition-colors min-h-0">
+        <div className={`flex sm:flex-col md:flex-row md:short:flex-col lg:flex-col gap-2 md:gap-3 short:gap-1.5 shrink-1 min-h-0 ${workoutRecipe.length > 1 && showIntervalList ? 'order-2 md:short:order-3 lg:order-3' : ''}`}>
+          <div className="carbon-panel rounded-xl p-2.5 md:p-3.5 short:p-2 vshort:py-1.5 vshort:px-2.5 flex-1 flex flex-col justify-between relative group hover:border-zinc-700 transition-colors min-h-0">
             <div className="flex items-center justify-between w-full">
-              <span className="text-rose-400 font-mono font-bold uppercase tracking-[0.16em] text-[10px] flex items-center gap-1.5">
-                <Heart className="w-3.5 h-3.5 text-rose-500" /> {tr('PULS', 'HEART RATE')}
+              <span className="text-zinc-400 font-medium uppercase tracking-wider text-[11px] short:text-[10px] flex items-center gap-1.5">
+                <Heart className="w-3.5 h-3.5 text-rose-500" /> {tr('Puls', 'Heart Rate')}
               </span>
               {isHrConnected && profile?.maxHr > 0 && displayHR > 0 && (
-                <span className="text-[10px] font-mono telemetry-num text-rose-300 bg-rose-500/10 border border-rose-500/25 px-1.5 py-0.5 rounded">
+                <span className="text-[10px] font-mono telemetry-num text-rose-300 bg-rose-500/10 border border-rose-500/20 px-1.5 py-0.5 rounded">
                   {Math.round((displayHR / profile.maxHr) * 100)}% MAX
                 </span>
               )}
@@ -5213,17 +5957,17 @@ export default function TrainerTab({
               <div className={`text-[clamp(34px,7.5vh,90px)] short:text-[clamp(28px,6.2vh,60px)] vshort:text-[clamp(26px,5.5vh,48px)] font-display font-bold telemetry-num leading-none ${isHrConnected ? 'text-zinc-100' : 'text-zinc-700'}`}>
                 {displayHR}
               </div>
-              <span className="text-xs md:text-sm short:text-xs font-mono font-bold text-zinc-500 pb-0.5">BPM</span>
+              <span className="text-xs md:text-sm short:text-xs font-mono font-semibold text-zinc-500 pb-0.5">BPM</span>
             </div>
           </div>
 
-          <div className="carbon-panel rounded-xl p-2.5 md:p-3.5 short:p-2 vshort:py-1.5 vshort:px-2.5 flex-1 flex flex-col justify-between relative group hover:border-volt-400/40 transition-colors min-h-0">
+          <div className="carbon-panel rounded-xl p-2.5 md:p-3.5 short:p-2 vshort:py-1.5 vshort:px-2.5 flex-1 flex flex-col justify-between relative group hover:border-zinc-700 transition-colors min-h-0">
             <div className="flex items-center justify-between w-full">
-              <span className="text-volt-400 font-mono font-bold uppercase tracking-[0.16em] text-[10px] flex items-center gap-1.5">
-                <Zap className="w-3.5 h-3.5 text-volt-400" /> {tr('KADENCA', 'CADENCE')}
+              <span className="text-zinc-400 font-medium uppercase tracking-wider text-[11px] short:text-[10px] flex items-center gap-1.5">
+                <Zap className="w-3.5 h-3.5 text-volt-400" /> {tr('Kadenca', 'Cadence')}
               </span>
               {(isPmConnected || isPowerConnected) && displayCadence > 0 && (
-                <span className="text-[10px] font-mono telemetry-num text-zinc-400 bg-zinc-950 border border-zinc-800 px-1.5 py-0.5 rounded">
+                <span className="text-[10px] font-mono telemetry-num text-zinc-400 bg-zinc-950/90 border border-zinc-800 px-1.5 py-0.5 rounded">
                   {displayCadence >= 85 && displayCadence <= 98 ? 'OPTIMAL' : displayCadence < 85 ? 'GRIND' : 'SPIN'}
                 </span>
               )}
@@ -5232,7 +5976,7 @@ export default function TrainerTab({
               <div className={`text-[clamp(34px,7.5vh,90px)] short:text-[clamp(28px,6.2vh,60px)] vshort:text-[clamp(26px,5.5vh,48px)] font-display font-bold telemetry-num leading-none ${(isPmConnected || isPowerConnected) ? 'text-zinc-100' : 'text-zinc-700'}`}>
                 {displayCadence}
               </div>
-              <span className="text-xs md:text-sm short:text-xs font-mono font-bold text-zinc-500 pb-0.5">RPM</span>
+              <span className="text-xs md:text-sm short:text-xs font-mono font-semibold text-zinc-500 pb-0.5">RPM</span>
             </div>
           </div>
         </div>
@@ -5240,21 +5984,21 @@ export default function TrainerTab({
 
       {/* COGGAN TELEMETRIJSKA TRAKA */}
       <div className="carbon-panel rounded-xl px-2 md:px-4 py-1.5 md:py-2 short:py-1 shrink-0 overflow-x-auto hide-scrollbar">
-        <div className={`grid grid-cols-4 divide-x divide-zinc-800/90 min-w-[300px] text-center font-mono telemetry-num ${getZoneTextColor(currentStep.power)}`}>
+        <div className={`grid grid-cols-4 divide-x divide-zinc-800/80 min-w-[300px] text-center font-mono telemetry-num ${getZoneTextColor(currentStep.power)}`}>
           <div className="px-2 flex flex-col sm:flex-row items-center justify-center sm:gap-2">
-            <span className="text-[10px] text-zinc-500 font-bold tracking-widest uppercase">NP</span>
+            <span className="text-[10px] text-zinc-500 font-medium tracking-wider uppercase">NP</span>
             <span className="text-xs md:text-base short:text-sm font-bold">{liveMetrics.np} W</span>
           </div>
           <div className="px-2 flex flex-col sm:flex-row items-center justify-center sm:gap-2">
-            <span className="text-[10px] text-zinc-500 font-bold tracking-widest uppercase">IF</span>
+            <span className="text-[10px] text-zinc-500 font-medium tracking-wider uppercase">IF</span>
             <span className="text-xs md:text-base short:text-sm font-bold">{liveMetrics.ifFactor}</span>
           </div>
           <div className="px-2 flex flex-col sm:flex-row items-center justify-center sm:gap-2">
-            <span className="text-[10px] text-zinc-500 font-bold tracking-widest uppercase">TSS</span>
+            <span className="text-[10px] text-zinc-500 font-medium tracking-wider uppercase">TSS</span>
             <span className="text-xs md:text-base short:text-sm font-bold">{liveMetrics.tss}</span>
           </div>
           <div className="px-2 flex flex-col sm:flex-row items-center justify-center sm:gap-2">
-            <span className="text-[10px] text-zinc-500 font-bold tracking-widest uppercase">WORK</span>
+            <span className="text-[10px] text-zinc-500 font-medium tracking-wider uppercase">WORK</span>
             <span className="text-xs md:text-base short:text-sm font-bold">{liveMetrics.workKj} kJ</span>
           </div>
         </div>
@@ -5264,7 +6008,7 @@ export default function TrainerTab({
       <div className="carbon-panel rounded-xl p-2 md:p-3 short:p-2 vshort:p-1.5 flex flex-col flex-1 min-h-[155px] short:min-h-[138px] vshort:min-h-[124px]">
         <div className="flex flex-col md:flex-row md:items-center justify-between px-1 mb-1.5 md:mb-2 short:mb-1 gap-1.5 md:gap-2 shrink-0">
           <div className="flex flex-col sm:flex-row items-center sm:items-start md:items-center gap-2 md:gap-3 short:gap-2">
-            <div className="flex items-center bg-zinc-950 rounded-xl p-1 short:p-0.5 border border-zinc-800 mx-auto sm:mx-0 gap-1">
+            <div className="flex items-center bg-zinc-950/90 rounded-xl p-1 short:p-0.5 border border-zinc-800/90 mx-auto sm:mx-0 gap-1">
               <button
                 onClick={handleStopClick}
                 className="w-8 h-8 md:w-10 md:h-10 short:w-8 short:h-8 rounded-lg flex items-center justify-center transition-colors hover:bg-rose-500/15 text-zinc-400 hover:text-rose-400"
@@ -5277,9 +6021,17 @@ export default function TrainerTab({
                 className={`w-10 h-10 md:w-12 md:h-11 short:w-10 short:h-8 rounded-lg flex items-center justify-center transition-all shrink-0 ${
                   isPlaying
                     ? 'bg-zinc-800 border border-zinc-700 hover:bg-zinc-700 text-volt-400'
+                    : isAutoPaused
+                    ? 'bg-amber-400 hover:bg-amber-300 text-zinc-950 ring-2 ring-amber-400/50'
                     : 'bg-volt-400 hover:bg-volt-300 text-zinc-950 shadow-volt-glow'
                 }`}
-                title={awaitingManualResume ? tr('Nastavi oporavljeni trening (Space)', 'Resume recovered workout (Space)') : tr('Pokreni / Pauziraj (Space)', 'Start / Pause (Space)')}
+                title={
+                  awaitingManualResume
+                    ? tr('Nastavi oporavljeni trening (Space)', 'Resume recovered workout (Space)')
+                    : isAutoPaused
+                    ? tr('Auto-Pauza aktivna — zavrti pedale ili klikni za nastavak (Space)', 'Auto-Paused — resume pedaling or click to continue (Space)')
+                    : tr('Pokreni / Pauziraj (Space)', 'Start / Pause (Space)')
+                }
               >
                 {isPlaying ? <Pause className="w-4 h-4 md:w-5 md:h-5 short:w-4 short:h-4" fill="currentColor" /> : <Play className="w-4 h-4 md:w-5 md:h-5 short:w-4 short:h-4 ml-0.5" fill="currentColor" />}
               </button>
@@ -5292,12 +6044,18 @@ export default function TrainerTab({
               </button>
             </div>
             <div className="text-center sm:text-left">
-              <div className="text-[9px] md:text-[10px] short:text-[9px] font-mono font-bold text-zinc-500 uppercase tracking-[0.18em] mb-0.5 short:mb-0">
-                {tr('AKTIVNI BLOK', 'ACTIVE BLOCK')} · {currentStepIndex + 1}/{workoutRecipe.length}
+              <div className="text-[10px] short:text-[9px] font-medium text-zinc-500 uppercase tracking-wider mb-0.5 short:mb-0 flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                <span>{tr('Aktivni blok', 'Active Block')} · <span className="font-mono">{currentStepIndex + 1}/{workoutRecipe.length}</span></span>
+                {isAutoPaused && !isPlaying && (
+                  <span className="inline-flex items-center gap-1 text-amber-300 bg-amber-500/15 border border-amber-400/40 px-1.5 py-0.5 rounded font-mono text-[9px] font-semibold animate-pulse">
+                    <Pause className="w-2.5 h-2.5" fill="currentColor" />
+                    {tr('Auto-pauza · zavrti pedale', 'Auto-paused · pedal to resume')}
+                  </span>
+                )}
               </div>
-              <div className="text-sm md:text-lg lg:text-xl short:text-base font-display font-bold text-zinc-100 flex flex-wrap items-center justify-center sm:justify-start gap-1.5 md:gap-2 leading-none">
-                <span className="uppercase tracking-wide">{displayStepName(currentStep.name)}</span>
-                <span className="text-volt-400 font-mono text-xs md:text-sm short:text-xs font-bold">
+              <div className="text-sm md:text-base lg:text-lg short:text-sm font-sans font-semibold text-zinc-100 flex flex-wrap items-center justify-center sm:justify-start gap-1.5 md:gap-2 leading-tight">
+                <span>{displayStepName(currentStep.name)}</span>
+                <span className="text-volt-400 font-mono text-xs md:text-sm short:text-xs font-semibold">
                   {isStepRange
                     ? `@${Math.round(currentStep.powerMin * (ergIntensity / 100))}–${Math.round(currentStep.powerMax * (ergIntensity / 100))}% FTP`
                     : `@${Math.round(currentStep.power * (ergIntensity / 100))}% FTP`}
@@ -5305,7 +6063,7 @@ export default function TrainerTab({
                 <button
                   onClick={handleExtend}
                   title={tr('Produži trenutni blok za 5 min', 'Extend current block by 5 min')}
-                  className="bg-zinc-950 text-zinc-300 hover:text-volt-300 hover:border-volt-400/40 border border-zinc-800 text-[9px] font-mono uppercase tracking-wider font-bold px-2 py-0.5 rounded transition-colors flex items-center gap-0.5 shrink-0"
+                  className="bg-zinc-950 text-zinc-300 hover:text-volt-300 hover:border-volt-400/40 border border-zinc-800 text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md transition-colors flex items-center gap-0.5 shrink-0"
                 >
                   <Plus className="w-2.5 h-2.5" /> 5m
                 </button>
@@ -5313,24 +6071,142 @@ export default function TrainerTab({
             </div>
           </div>
           <div className="text-center md:text-right border-t border-zinc-800/60 md:border-t-0 pt-1 md:pt-0 shrink-0 flex md:flex-col items-center md:items-end justify-between md:justify-end gap-2 md:gap-0">
-            <div className="text-[9px] md:text-[10px] short:text-[9px] font-mono font-bold text-zinc-500 uppercase tracking-[0.18em] md:mb-0.5 short:mb-0">
-              {tr('PREOSTALO U BLOKU', 'INTERVAL REMAINING')}
+            <div className="text-[10px] short:text-[9px] font-medium text-zinc-500 uppercase tracking-wider md:mb-0.5 short:mb-0">
+              {tr('Preostalo u bloku', 'Interval Remaining')}
             </div>
-            <div className={`text-xl md:text-3xl lg:text-4xl short:text-2xl vshort:text-xl font-display font-bold telemetry-num tracking-tight leading-none ${isPlaying ? 'text-volt-400 drop-shadow-[0_0_12px_rgba(var(--accent-400),0.3)]' : 'text-zinc-500'}`}>
+            <div className={`text-xl md:text-3xl lg:text-4xl short:text-2xl vshort:text-xl font-display font-bold telemetry-num tracking-tight leading-none ${isPlaying ? 'text-volt-400' : 'text-zinc-500'}`}>
               {formatTime(stepRemaining)}
             </div>
           </div>
         </div>
 
-        <TrainerGraph
-          workoutRecipe={workoutRecipe}
-          workoutHistory={workoutHistory}
-          totalDuration={totalDuration}
-          progressPercent={progressPercent}
-          profile={profile}
-          ergIntensity={ergIntensity}
-          currentStepIndex={currentStepIndex}
-        />
+        <div className="relative flex-1 flex flex-col min-h-0">
+          <TrainerGraph
+            workoutRecipe={workoutRecipe}
+            workoutHistory={workoutHistory}
+            totalDuration={totalDuration}
+            progressPercent={progressPercent}
+            profile={profile}
+            ergIntensity={ergIntensity}
+            currentStepIndex={currentStepIndex}
+          />
+
+          {/* PLUTAJUĆI SAŽETAK ODRAĐENOG INTERVALA (TrainerRoad stil) */}
+          {intervalSummary && !isFinished && !showExtendPrompt && !showStopPrompt && (
+            <div className="absolute inset-x-2 md:inset-x-4 top-1/2 -translate-y-1/2 z-30 flex justify-center pointer-events-none">
+              <div
+                key={intervalSummary.id}
+                className={`pointer-events-auto relative overflow-hidden w-full max-w-xl rounded-xl bg-zinc-950/92 backdrop-blur-md border shadow-[0_14px_42px_rgba(0,0,0,0.78)] px-3.5 py-2.5 md:px-4 md:py-3 short:py-2 animate-in fade-in slide-in-from-bottom-2 duration-300 ${
+                  intervalSummary.accuracyTone === 'volt'
+                    ? 'border-volt-400/45 shadow-[0_0_24px_rgba(var(--accent-400),0.16)]'
+                    : intervalSummary.accuracyTone === 'amber'
+                    ? 'border-amber-400/45 shadow-[0_0_24px_rgba(245,158,11,0.16)]'
+                    : 'border-rose-500/45 shadow-[0_0_24px_rgba(244,63,94,0.16)]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 mb-1.5 short:mb-1">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        intervalSummary.accuracyTone === 'volt'
+                          ? 'bg-volt-400 shadow-[0_0_8px_rgba(var(--accent-400),0.9)]'
+                          : intervalSummary.accuracyTone === 'amber'
+                          ? 'bg-amber-400'
+                          : 'bg-rose-400'
+                      }`}
+                    />
+                    <span className="text-[10px] font-mono font-bold uppercase tracking-[0.16em] text-zinc-400 shrink-0">
+                      {tr('ODRAĐEN BLOK', 'INTERVAL COMPLETE')} #{intervalSummary.stepNumber}
+                    </span>
+                    <span className="text-xs md:text-sm font-display font-bold uppercase tracking-wide text-zinc-100 truncate">
+                      {displayStepName(intervalSummary.name)}
+                    </span>
+                    <span className="hidden sm:inline text-[10px] font-mono telemetry-num text-zinc-400 bg-zinc-900 border border-zinc-800 px-1.5 py-0.5 rounded shrink-0">
+                      {formatTime(intervalSummary.durationSec)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span
+                      className={`text-[10px] font-mono font-bold telemetry-num px-1.5 py-0.5 rounded border ${
+                        intervalSummary.accuracyTone === 'volt'
+                          ? 'bg-volt-400/15 text-volt-300 border-volt-400/35'
+                          : intervalSummary.accuracyTone === 'amber'
+                          ? 'bg-amber-500/15 text-amber-300 border-amber-400/35'
+                          : 'bg-rose-500/15 text-rose-300 border-rose-500/35'
+                      }`}
+                    >
+                      {intervalSummary.compliancePct}% · {intervalSummary.deltaWatts > 0 ? `+${intervalSummary.deltaWatts}W` : `${intervalSummary.deltaWatts}W`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={dismissIntervalSummary}
+                      title={tr('Zatvori sažetak', 'Dismiss summary')}
+                      className="p-0.5 rounded text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 transition-colors"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 md:gap-5 font-mono telemetry-num">
+                  <div className="flex items-baseline gap-2 min-w-0">
+                    <span className="text-[10px] uppercase tracking-widest text-zinc-500">{tr('SNAGA', 'POWER')}</span>
+                    <span
+                      className={`text-xl md:text-2xl short:text-lg font-display font-bold leading-none ${
+                        intervalSummary.accuracyTone === 'volt'
+                          ? 'text-volt-400'
+                          : intervalSummary.accuracyTone === 'amber'
+                          ? 'text-amber-300'
+                          : 'text-rose-400'
+                      }`}
+                    >
+                      {intervalSummary.avgPower}
+                      <span className="text-xs font-mono text-zinc-400 ml-0.5">W</span>
+                    </span>
+                    <span className="text-[11px] text-zinc-500 truncate">
+                      / {tr('cilj', 'tgt')} {intervalSummary.targetLabel}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-3 md:gap-4 shrink-0">
+                    {intervalSummary.avgHr > 0 && (
+                      <div className="flex items-baseline gap-1.5">
+                        <Heart className="w-3 h-3 text-rose-400 self-center shrink-0" />
+                        <span className="text-lg md:text-xl short:text-base font-display font-bold text-rose-300 leading-none">
+                          {intervalSummary.avgHr}
+                        </span>
+                        <span className="text-[10px] text-zinc-500">BPM</span>
+                      </div>
+                    )}
+                    {intervalSummary.avgCadence > 0 && (
+                      <div className="flex items-baseline gap-1.5">
+                        <Zap className="w-3 h-3 text-volt-400 self-center shrink-0" />
+                        <span className="text-lg md:text-xl short:text-base font-display font-bold text-zinc-100 leading-none">
+                          {intervalSummary.avgCadence}
+                        </span>
+                        <span className="text-[10px] text-zinc-500">RPM</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div
+                  className={`absolute bottom-0 left-0 right-0 h-0.5 origin-left ${
+                    intervalSummary.accuracyTone === 'volt'
+                      ? 'bg-volt-400/80'
+                      : intervalSummary.accuracyTone === 'amber'
+                      ? 'bg-amber-400/80'
+                      : 'bg-rose-400/80'
+                  }`}
+                  style={{
+                    animation: `interval-summary-drain ${intervalSummary.displayMs}ms linear forwards`
+                  }}
+                />
+              </div>
+            </div>
+          )}
+        </div>
 
         <div className="flex justify-between items-center px-3 md:px-4 py-1.5 md:py-2 short:py-1 bg-zinc-950 rounded-b-lg border-x border-b border-zinc-800 shrink-0">
           <div className="text-[10px] md:text-xs short:text-[10px] font-mono font-bold uppercase tracking-widest text-zinc-500 flex items-baseline gap-2">

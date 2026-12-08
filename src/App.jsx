@@ -3,9 +3,10 @@ import {
   Activity, Calendar as CalendarIcon,
   User, Loader2, Monitor, LogOut, Link as LinkIcon,
   MoreHorizontal, X, Database, ClipboardList, PanelLeftClose, PanelLeftOpen,
-  LogIn, Sparkles, RefreshCw, CheckCircle2, AlertCircle, RotateCcw, Play, Download
+  LogIn, Sparkles, RefreshCw, CheckCircle2, AlertCircle, RotateCcw, Play, Download, BookOpen, Home
 } from 'lucide-react';
 
+import HomeTab from './components/HomeTab';
 import CalendarTab from './components/CalendarTab';
 import TrainerTab from './components/TrainerTab';
 import FitnessTab from './components/FitnessTab';
@@ -13,7 +14,7 @@ import ProfileTab from './components/ProfileTab';
 import ConnectionsTab from './components/ConnectionsTab';
 import LibraryTab from './components/LibraryTab';
 import AICoachTab from './components/AICoachTab';
-import AuthPage from './components/AuthPage';
+import LandingPage from './components/LandingPage';
 import AuthModal from './components/AuthModal';
 import OnboardingModal from './components/OnboardingModal';
 import WorkoutRecoveryModal from './components/trainer/WorkoutRecoveryModal';
@@ -49,6 +50,7 @@ const DEFAULT_GUEST_PROFILE = {
 
 // 1. Centralizirana konfiguracija tabova za lakše održavanje
 const TAB_CONFIG = {
+  home: { labelHr: 'Početna · Danas', labelEn: 'Home · Today', shortHr: 'Početna', shortEn: 'Home', code: 'HOM', icon: <Home />, component: HomeTab },
   calendar: { labelHr: 'Kalendar Treninga', labelEn: 'Training Calendar', shortHr: 'Kalendar', shortEn: 'Calendar', code: 'CAL', icon: <CalendarIcon />, component: CalendarTab },
   library: { labelHr: 'Knjižnica Treninga', labelEn: 'Workout Library', shortHr: 'Knjižnica', shortEn: 'Library', code: 'LIB', icon: <Database />, component: LibraryTab },
   trainer: { labelHr: 'Trenažer · Cockpit', labelEn: 'Smart Trainer · Cockpit', shortHr: 'Trenažer', shortEn: 'Trainer', code: 'ERG', icon: <Monitor />, component: TrainerTab },
@@ -74,11 +76,28 @@ export default function App() {
       ),
     [isEn]
   );
-  const [activeTab, setActiveTab] = useState('calendar');
+  const [activeTab, setActiveTab] = useState('home');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useLocalStorage('sidebarCollapsed', false);
-  const [uiTheme, setUiTheme] = useLocalStorage('ergvibe_ui_theme', 'volt');
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useLocalStorage(
+    'sidebarCollapsed',
+    typeof window !== 'undefined' ? window.innerWidth <= 1380 : false
+  );
+  const [uiTheme, setUiTheme] = useLocalStorage('ergvibe_ui_theme', 'titanium');
   const [uiQuietGlow, setUiQuietGlow] = useLocalStorage('ergvibe_ui_quiet_glow', false);
+
+  // Jednokratna migracija zadanog akcenta s bivšeg kiselog 'volt' na mirni 'titanium'
+  // (korisnici i dalje mogu ručno vratiti 'volt' ili bilo koju drugu temu u Profilu)
+  useEffect(() => {
+    try {
+      if (!window.localStorage.getItem('ergvibe_theme_default_v2')) {
+        window.localStorage.setItem('ergvibe_theme_default_v2', '1');
+        if (uiTheme === 'volt') {
+          setUiTheme('titanium');
+        }
+      }
+    } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [isTrainerPlaying, setIsTrainerPlaying] = useState(false);
   const [isTrainerFullscreen, setIsTrainerFullscreen] = useState(false);
   const [hasMountedAiCoach, setHasMountedAiCoach] = useState(false);
@@ -108,6 +127,7 @@ export default function App() {
 
   const [selectedWorkout, setSelectedWorkout] = useState(null);
   const [authNotice, setAuthNotice] = useState(null);
+  const [showLandingOverlay, setShowLandingOverlay] = useState(false);
   const mainContentRef = useRef(null);
   const [oauthProvider, setOauthProvider] = useState(() => {
     if (typeof window === 'undefined') return null;
@@ -376,7 +396,7 @@ export default function App() {
 
   // Primijeni odabranu temu akcenta i razinu sjaja na <html>
   useEffect(() => {
-    const active = VALID_UI_THEME_IDS.includes(uiTheme) ? uiTheme : 'volt';
+    const active = VALID_UI_THEME_IDS.includes(uiTheme) ? uiTheme : 'titanium';
     document.documentElement.setAttribute('data-theme', active);
     document.documentElement.setAttribute('data-glow', uiQuietGlow ? 'quiet' : 'vivid');
   }, [uiTheme, uiQuietGlow]);
@@ -755,7 +775,7 @@ export default function App() {
   if (!session && !isGuest) {
     return (
       <>
-        <AuthPage
+        <LandingPage
           onGuestLogin={() => setIsGuest(true)}
           authNotice={authNotice}
           onClearNotice={() => setAuthNotice(null)}
@@ -772,26 +792,26 @@ export default function App() {
   return (
     <div className="flex h-screen supports-[height:100dvh]:h-dvh overflow-hidden bg-zinc-950 text-zinc-200 font-sans selection:bg-volt-400 selection:text-zinc-950">
 
-      {/* SIDEBAR (Desktop Hardware Rail) */}
-      <aside className={`${activeTab === 'trainer' && isTrainerFullscreen ? 'hidden' : 'hidden md:flex'} bg-zinc-900 border-r border-zinc-800 flex-col z-20 shrink-0 transition-all duration-300 ease-in-out relative ${isSidebarCollapsed ? 'w-[68px]' : 'w-52 lg:w-56 xl:w-60'}`}>
+      {/* SIDEBAR (Desktop Rail) */}
+      <aside className={`${activeTab === 'trainer' && isTrainerFullscreen ? 'hidden' : 'hidden md:flex'} bg-zinc-900/95 border-r border-zinc-800/80 flex-col z-20 shrink-0 transition-all duration-200 ease-out relative ${isSidebarCollapsed ? 'w-[60px]' : 'w-48 lg:w-52 xl:w-56'}`}>
         {/* Brand Header */}
-        <div className={`h-14 md:h-16 short:h-12 flex items-center border-b border-zinc-800 bg-zinc-950/40 shrink-0 ${isSidebarCollapsed ? 'justify-center px-2' : 'justify-between px-3.5'}`}>
+        <div className={`h-[52px] short:h-11 flex items-center border-b border-zinc-800/80 shrink-0 ${isSidebarCollapsed ? 'justify-center px-2' : 'justify-between px-3'}`}>
           {!isSidebarCollapsed ? (
             <>
-              <div className="flex items-center gap-2.5 min-w-0">
-                <BrandLogo size={34} spinning={isTrainerPlaying} />
-                <div className="flex flex-col leading-none">
-                  <div className="font-display font-bold text-lg xl:text-xl tracking-wider uppercase text-zinc-100 whitespace-nowrap">
-                    ERG<span className="text-volt-400">VIBE</span>
-                  </div>
-                  <span className="font-mono text-[9px] uppercase tracking-widest text-zinc-500 mt-1 short:hidden whitespace-nowrap">
-                    TRAINING SUITE
-                  </span>
+              <button
+                type="button"
+                onClick={() => setShowLandingOverlay(true)}
+                title={tr('Početna stranica & vodič', 'Home page & guide')}
+                className="flex items-center gap-2.5 min-w-0 text-left group hover:opacity-90 transition-opacity"
+              >
+                <BrandLogo size={30} spinning={isTrainerPlaying} />
+                <div className="font-display font-bold text-lg tracking-wide uppercase text-zinc-100 whitespace-nowrap leading-none">
+                  ERG<span className="text-volt-400">VIBE</span>
                 </div>
-              </div>
+              </button>
               <button
                 onClick={() => setIsSidebarCollapsed(true)}
-                className="p-1.5 rounded-md text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 transition-colors shrink-0"
+                className="p-1.5 rounded-md text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800/80 transition-colors shrink-0"
                 title={tr('Sažmi izbornik', 'Collapse sidebar')}
               >
                 <PanelLeftClose className="w-4 h-4" />
@@ -803,24 +823,18 @@ export default function App() {
               className="group flex flex-col items-center justify-center w-full h-full gap-0.5 text-zinc-400 hover:text-zinc-100 transition-colors"
               title={tr('Proširi izbornik', 'Expand sidebar')}
             >
-              <BrandLogo size={32} spinning={isTrainerPlaying} className="group-hover:scale-105 transition-transform" />
+              <BrandLogo size={28} spinning={isTrainerPlaying} className="group-hover:scale-105 transition-transform" />
             </button>
           )}
         </div>
 
         {/* Navigation */}
-        <nav className="mt-3 short:mt-1.5 flex-1 px-2 space-y-1 short:space-y-0.5 overflow-y-auto hide-scrollbar">
-          {!isSidebarCollapsed && (
-            <div className="px-2.5 pb-1 text-[10px] font-mono font-semibold uppercase tracking-widest text-zinc-600 short:hidden">
-              {tr('Telemetrija & Plan', 'Telemetry & Plan')}
-            </div>
-          )}
-          {['calendar', 'library', 'trainer', 'aiCoach', 'fitness', 'profile'].map(tabId => (
+        <nav className="mt-2.5 short:mt-1.5 flex-1 px-2 space-y-0.5 overflow-y-auto hide-scrollbar">
+          {['home', 'calendar', 'library', 'trainer', 'aiCoach', 'fitness', 'profile'].map(tabId => (
             <NavItem
               key={tabId}
               icon={TABS[tabId].icon}
               label={TABS[tabId].shortLabel}
-              code={TABS[tabId].code}
               active={activeTab === tabId}
               liveBadge={(tabId === 'trainer' && isTrainerPlaying) || (tabId === 'aiCoach' && isAiCoachBusy)}
               onClick={() => handleTabChange(tabId)}
@@ -840,32 +854,30 @@ export default function App() {
         </nav>
 
         {/* Athlete Telemetry Pod & System Controls */}
-        <div className="p-2.5 short:p-2 border-t border-zinc-800 mt-auto flex flex-col gap-1.5 short:gap-1 bg-zinc-950/30 shrink-0">
+        <div className="p-2 border-t border-zinc-800/80 mt-auto flex flex-col gap-1 shrink-0">
           {!isSidebarCollapsed ? (
             <div
               onClick={() => handleTabChange('profile')}
-              className="flex items-center gap-2.5 px-2.5 py-2 short:py-1.5 mb-0.5 bg-zinc-950/80 hover:bg-zinc-850 rounded-lg border border-zinc-800 hover:border-zinc-700 cursor-pointer transition-colors"
+              className="flex items-center gap-2.5 px-2.5 py-2 short:py-1.5 mb-0.5 bg-zinc-950/60 hover:bg-zinc-850 rounded-lg border border-zinc-800/70 hover:border-zinc-700 cursor-pointer transition-colors"
             >
-              <div className="bg-volt-400 text-zinc-950 rounded-md w-7 h-7 flex items-center justify-center font-display font-bold text-xs shrink-0">
+              <div className="bg-volt-400/15 text-volt-300 border border-volt-400/30 rounded-md w-7 h-7 flex items-center justify-center font-sans font-bold text-xs shrink-0">
                 {(isDefaultGuestName ? 'G' : displayName.charAt(0)).toUpperCase()}
               </div>
               <div className="flex flex-col min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="text-xs font-bold text-zinc-100 truncate" title={displayName}>
+                  <span className="text-xs font-semibold text-zinc-100 truncate" title={displayName}>
                     {displayName}
                   </span>
                   {intervalsConnected ? (
-                    <span className="font-mono text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-volt-400/10 text-volt-400 border border-volt-400/30 shrink-0">
-                      ICU
-                    </span>
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" title="Intervals.icu" />
                   ) : currentUserId === 'guest' && !isDefaultGuestName ? (
-                    <span className="font-mono text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 border border-zinc-700 shrink-0">
-                      {tr('GOST', 'GUEST')}
+                    <span className="text-[10px] font-medium text-zinc-500 shrink-0">
+                      {tr('Gost', 'Guest')}
                     </span>
                   ) : null}
                 </div>
-                <div className="font-mono text-[10px] text-zinc-500 telemetry-num truncate">
-                  <span className="text-volt-400 font-bold">{athleteProfile.ftp}W</span> · {athleteWkg} W/kg
+                <div className="font-mono text-[10px] text-zinc-400 telemetry-num truncate">
+                  <span className="text-zinc-200 font-semibold">{athleteProfile.ftp}W</span> · {athleteWkg} W/kg
                 </div>
               </div>
             </div>
@@ -874,7 +886,7 @@ export default function App() {
               <button
                 onClick={() => handleTabChange('profile')}
                 title={`${displayName} · ${athleteProfile.ftp}W`}
-                className="bg-volt-400 text-zinc-950 rounded-md w-8 h-8 flex items-center justify-center font-display font-bold text-xs shrink-0 hover:bg-volt-300 transition-colors"
+                className="bg-volt-400/15 text-volt-300 border border-volt-400/30 rounded-md w-8 h-8 flex items-center justify-center font-sans font-bold text-xs shrink-0 hover:bg-volt-400/25 transition-colors"
               >
                 {(isDefaultGuestName ? 'G' : displayName.charAt(0)).toUpperCase()}
               </button>
@@ -885,27 +897,39 @@ export default function App() {
             <button
               onClick={() => setShowAuthModal(true)}
               title={tr('Prijava ili Registracija mailom', 'Sign in or Register')}
-              className="w-full flex items-center justify-center md:justify-start px-0 md:px-3 py-2 short:py-1.5 rounded-lg transition-all text-volt-400 bg-volt-400/10 hover:bg-volt-400/15 border border-volt-400/30"
+              className="w-full flex items-center justify-center md:justify-start px-0 md:px-2.5 py-2 short:py-1.5 rounded-lg transition-all text-volt-300 bg-volt-400/10 hover:bg-volt-400/15 border border-volt-400/25"
             >
               <LogIn className="w-4 h-4 shrink-0" />
-              {!isSidebarCollapsed && <span className="ml-2.5 text-xs font-bold uppercase tracking-wider font-display">{tr('Prijava / Oblak', 'Sign In / Cloud')}</span>}
+              {!isSidebarCollapsed && <span className="ml-2.5 text-xs font-semibold">{tr('Prijava / Oblak', 'Sign In')}</span>}
             </button>
           )}
 
           <button
+            type="button"
+            onClick={() => setShowLandingOverlay(true)}
+            title={tr('Početna stranica & vodič za korištenje', 'Home page & user guide')}
+            className="w-full flex items-center justify-center md:justify-start px-0 md:px-2.5 py-2 short:py-1.5 rounded-lg transition-all text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-200"
+          >
+            <BookOpen className="w-4 h-4 shrink-0 text-zinc-500" />
+            {!isSidebarCollapsed && (
+              <span className="ml-2.5 text-xs font-medium">{tr('Početna & Vodič', 'Home & Guide')}</span>
+            )}
+          </button>
+
+          <button
             onClick={() => handleTabChange('connections')}
             title={tr('API Veze & Integracije', 'API Connections & Integrations')}
-            className={`w-full flex items-center justify-center md:justify-start px-0 md:px-3 py-2 short:py-1.5 rounded-lg transition-all ${
+            className={`w-full flex items-center justify-center md:justify-start px-0 md:px-2.5 py-2 short:py-1.5 rounded-lg transition-all ${
               activeTab === 'connections'
-                ? 'bg-volt-400/10 text-volt-400 font-semibold border border-volt-400/25'
-                : 'text-zinc-400 hover:bg-zinc-800/70 hover:text-zinc-200 border border-transparent'
+                ? 'bg-zinc-800/80 text-zinc-100 font-semibold'
+                : 'text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-200'
             }`}
           >
             <LinkIcon className={`w-4 h-4 shrink-0 ${activeTab === 'connections' ? 'text-volt-400' : 'text-zinc-500'}`} />
             {!isSidebarCollapsed && (
               <span className="ml-2.5 text-xs font-medium flex-1 text-left flex items-center justify-between">
-                <span>{tr('API Veze', 'Connections')}</span>
-                <span className={`w-2 h-2 rounded-full ${intervalsConnected ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
+                <span>{tr('Integracije', 'Connections')}</span>
+                <span className={`w-1.5 h-1.5 rounded-full ${intervalsConnected ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
               </span>
             )}
           </button>
@@ -913,32 +937,27 @@ export default function App() {
           <button
             onClick={handleLogout}
             title={currentUserId === 'guest' ? tr('Izađi', 'Exit') : tr('Odjava', 'Sign Out')}
-            className="w-full flex items-center justify-center md:justify-start px-0 md:px-3 py-1.5 short:py-1 rounded-lg transition-all text-zinc-500 hover:bg-rose-500/10 hover:text-rose-400"
+            className="w-full flex items-center justify-center md:justify-start px-0 md:px-2.5 py-1.5 short:py-1 rounded-lg transition-all text-zinc-500 hover:bg-rose-500/10 hover:text-rose-400"
           >
             <LogOut className="w-4 h-4 shrink-0" />
-            {!isSidebarCollapsed && <span className="ml-2.5 text-xs font-medium">{currentUserId === 'guest' ? tr('Izađi iz sesije', 'Exit Session') : tr('Odjava', 'Sign Out')}</span>}
+            {!isSidebarCollapsed && <span className="ml-2.5 text-xs font-medium">{currentUserId === 'guest' ? tr('Izađi', 'Exit') : tr('Odjava', 'Sign Out')}</span>}
           </button>
         </div>
       </aside>
 
       {/* MAIN CONTENT */}
       <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden relative">
-        <header className={`h-12 md:h-14 short:h-11 bg-zinc-950/95 border-b border-zinc-800 flex items-center justify-between px-3.5 md:px-6 shrink-0 z-20 ${activeTab === 'trainer' ? (isTrainerFullscreen ? 'hidden' : 'md:short:hidden') : ''}`}>
-          <div className="flex items-center gap-2.5 md:gap-3.5 min-w-0">
+        <header className={`h-12 md:h-[52px] short:h-11 bg-zinc-950/90 border-b border-zinc-800/80 flex items-center justify-between px-3.5 md:px-5 shrink-0 z-20 ${activeTab === 'trainer' ? (isTrainerFullscreen ? 'hidden' : 'md:short:hidden') : ''}`}>
+          <div className="flex items-center gap-2.5 min-w-0">
             <div className="md:hidden">
-              <BrandLogo size={28} spinning={isTrainerPlaying} />
+              <BrandLogo size={26} spinning={isTrainerPlaying} />
             </div>
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="hidden sm:inline-flex font-mono text-[10px] font-bold uppercase tracking-widest px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-volt-400">
-                {TABS[activeTab]?.code || 'ERG'}
-              </span>
-              <h1 className="font-display font-bold text-lg md:text-xl uppercase tracking-wider text-zinc-100 truncate">
-                {TABS[activeTab]?.label || 'Dashboard'}
-              </h1>
-            </div>
-            {isLoading && <Loader2 className="w-4 h-4 text-volt-400 animate-spin shrink-0" />}
+            <h1 className="font-sans font-semibold text-base md:text-lg tracking-tight text-zinc-100 truncate">
+              {TABS[activeTab]?.label || 'Dashboard'}
+            </h1>
+            {isLoading && <Loader2 className="w-3.5 h-3.5 text-volt-400 animate-spin shrink-0" />}
             {intervalsId && intervalsKey && error && (
-              <span className="font-mono text-[10px] md:text-xs font-semibold bg-rose-500/10 text-rose-400 px-2.5 py-0.5 rounded border border-rose-500/25 truncate max-w-[140px] md:max-w-xs" title={error}>
+              <span className="font-mono text-[10px] md:text-xs font-medium bg-rose-500/10 text-rose-400 px-2 py-0.5 rounded border border-rose-500/20 truncate max-w-[140px] md:max-w-xs" title={error}>
                 ICU: {error}
               </span>
             )}
@@ -950,13 +969,10 @@ export default function App() {
                 type="button"
                 onClick={() => setShowDesktopModal(true)}
                 title={tr('Preuzmi ErgVibe Desktop aplikaciju za Windows', 'Download ErgVibe Desktop App for Windows')}
-                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition-all bg-sky-500/12 hover:bg-sky-500/20 text-sky-300 border border-sky-400/35 hover:border-sky-300/60 shadow-hardware"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors bg-zinc-900 hover:bg-zinc-850 text-zinc-300 hover:text-zinc-100 border border-zinc-800 hover:border-zinc-700"
               >
-                <Download className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <Download className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                 <span className="hidden sm:inline">{tr('Desktop App', 'Desktop App')}</span>
-                <span className="hidden md:inline font-mono text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-sky-400/15 text-sky-200 border border-sky-400/30">
-                  WIN
-                </span>
               </button>
             )}
 
@@ -964,15 +980,15 @@ export default function App() {
             <div
               onClick={() => handleTabChange('profile')}
               title={tr('Fiziološki parametri vozača (klikni za uređenje)', 'Rider physiological metrics (click to edit)')}
-              className="hidden lg:flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-700 cursor-pointer transition-colors font-mono text-xs telemetry-num"
+              className="hidden lg:flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-zinc-900/90 border border-zinc-800/90 hover:border-zinc-700 cursor-pointer transition-colors font-mono text-xs telemetry-num"
             >
               <span className="text-zinc-500">FTP</span>
-              <span className="font-bold text-volt-400">{athleteProfile.ftp}W</span>
-              <span className="text-zinc-700">|</span>
-              <span className="text-zinc-300 font-semibold">{athleteWkg} W/kg</span>
+              <span className="font-semibold text-zinc-100">{athleteProfile.ftp}W</span>
+              <span className="text-zinc-700">·</span>
+              <span className="text-zinc-400">{athleteWkg} W/kg</span>
               {intervalsConnected && (
                 <>
-                  <span className="text-zinc-700">|</span>
+                  <span className="text-zinc-700">·</span>
                   <span className="inline-flex items-center gap-1 text-emerald-400 text-[11px]">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> ICU
                   </span>
@@ -980,10 +996,10 @@ export default function App() {
               )}
             </div>
 
-            {(activeTab === 'calendar' || activeTab === 'fitness') && (
+            {(activeTab === 'home' || activeTab === 'calendar' || activeTab === 'fitness') && (
               <button
                 onClick={fetchWorkouts}
-                className="flex items-center gap-1.5 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all border border-zinc-800 hover:border-zinc-700 shadow-hardware"
+                className="flex items-center gap-1.5 bg-zinc-900 hover:bg-zinc-850 text-zinc-200 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors border border-zinc-800 hover:border-zinc-700"
               >
                 <RefreshCw className={`w-3.5 h-3.5 text-volt-400 ${isLoading ? 'animate-spin' : ''}`} />
                 <span className="hidden sm:inline">{tr('Sinkroniziraj', 'Sync')}</span>
@@ -1019,7 +1035,7 @@ export default function App() {
         )}
 
         {pendingRecoverySession && !showRecoveryModal && pendingRecoverySummary && (
-          <div className="px-3.5 md:px-5 py-2 text-xs font-semibold flex flex-wrap items-center justify-between gap-2 border-b bg-amber-500/12 border-amber-500/35 text-amber-200 animate-in fade-in z-30 shrink-0">
+          <div className="px-3.5 md:px-5 py-2 text-xs font-semibold flex flex-wrap items-center justify-between gap-2 border-b bg-amber-500/15 border-amber-500/35 text-amber-200 animate-in fade-in z-30 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               <RotateCcw className="w-4 h-4 text-amber-400 shrink-0" />
               <span className="truncate">
@@ -1053,6 +1069,28 @@ export default function App() {
 
         <main ref={mainContentRef} className={`flex-1 min-h-0 ${['trainer', 'calendar', 'aiCoach'].includes(activeTab) ? `overflow-hidden p-1 md:p-2 short:p-1.5 ${activeTab === 'trainer' && isTrainerFullscreen ? 'pb-1.5' : 'pb-16 md:pb-2 short:md:pb-1.5'}` : 'overflow-auto p-3 md:p-6 short:p-3 pb-20 md:pb-6 short:md:pb-3'} bg-zinc-950 bg-telemetry-grid relative flex flex-col`}>
           <div className={`relative z-10 w-full ${['trainer', 'calendar', 'aiCoach'].includes(activeTab) ? 'flex-1 flex flex-col min-h-0 h-full' : ''}`}>
+            {activeTab === 'home' && (
+              <HomeTab
+                workouts={workouts}
+                wellnessData={wellnessData}
+                profile={athleteProfile}
+                userId={currentUserId}
+                displayName={isDefaultGuestName ? '' : displayName}
+                intervalsConnected={intervalsConnected}
+                stravaConnected={Boolean(stravaConnection?.accessToken)}
+                isDesktopApp={isDesktopApp}
+                onSelectWorkout={handleLaunchWorkoutInTrainer}
+                onStartFreeRide={() => {
+                  setSelectedWorkout(null);
+                  handleTabChange('trainer');
+                }}
+                onNavigate={handleTabChange}
+                onOpenLandingGuide={() => setShowLandingOverlay(true)}
+                onOpenDesktopModal={!isDesktopApp ? () => setShowDesktopModal(true) : undefined}
+                onOpenAuthModal={() => setShowAuthModal(true)}
+              />
+            )}
+
             {activeTab === 'calendar' && (
               <CalendarTab
                 currentDate={currentDate} setCurrentDate={setCurrentDate}
@@ -1181,11 +1219,11 @@ export default function App() {
         {/* MOBILE NAVIGATION */}
         <div className={`${activeTab === 'trainer' && isTrainerFullscreen ? 'hidden' : 'md:hidden'} fixed bottom-0 left-0 right-0 bg-zinc-950/95 border-t border-zinc-800 z-40 px-2 pb-safe-bottom`}>
           <div className="flex justify-around items-center h-14">
+            <MobileTab icon={<Home />} label={TABS.home.shortLabel} active={activeTab === 'home'} onClick={() => handleTabChange('home')} />
             <MobileTab icon={<CalendarIcon />} label={TABS.calendar.shortLabel} active={activeTab === 'calendar'} onClick={() => handleTabChange('calendar')} />
             <MobileTab icon={<Monitor />} label={TABS.trainer.shortLabel} live={isTrainerPlaying} active={activeTab === 'trainer'} onClick={() => handleTabChange('trainer')} />
             <MobileTab icon={<Sparkles />} label={TABS.aiCoach.shortLabel} live={isAiCoachBusy} active={activeTab === 'aiCoach'} onClick={() => handleTabChange('aiCoach')} />
-            <MobileTab icon={<ClipboardList />} label={TABS.fitness.shortLabel} active={activeTab === 'fitness'} onClick={() => handleTabChange('fitness')} />
-            <MobileTab icon={<MoreHorizontal />} label={tr('Više', 'More')} active={['library', 'profile', 'connections'].includes(activeTab) || isMobileMenuOpen} onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} />
+            <MobileTab icon={<MoreHorizontal />} label={tr('Više', 'More')} active={['fitness', 'library', 'profile', 'connections'].includes(activeTab) || isMobileMenuOpen} onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} />
           </div>
         </div>
 
@@ -1199,7 +1237,7 @@ export default function App() {
                     {(isDefaultGuestName ? 'G' : displayName.charAt(0)).toUpperCase()}
                   </div>
                   <div>
-                    <h3 className="font-display font-bold text-lg uppercase tracking-wide text-zinc-100">{displayName}</h3>
+                    <h3 className="font-sans font-semibold text-base text-zinc-100">{displayName}</h3>
                     <div className="font-mono text-xs text-zinc-400 telemetry-num">
                       <span className="text-volt-400 font-bold">{athleteProfile.ftp}W</span> · {athleteWkg} W/kg
                       {intervalsConnected && <span className="text-emerald-400 ml-2">● ICU</span>}
@@ -1218,18 +1256,26 @@ export default function App() {
                 <div className="mb-4">
                   <button
                     onClick={() => { setIsMobileMenuOpen(false); setShowAuthModal(true); }}
-                    className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-lg bg-volt-400 hover:bg-volt-300 text-zinc-950 font-display font-bold uppercase tracking-wider text-sm transition-colors"
+                    className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-lg bg-volt-400 hover:bg-volt-300 text-zinc-950 font-semibold text-sm transition-colors"
                   >
                     <LogIn className="w-4 h-4" /> {tr('Prijavi se / Sinkroniziraj Oblak', 'Sign In / Cloud Sync')}
                   </button>
                 </div>
               )}
 
-              <div className="grid grid-cols-3 gap-2.5 mb-3">
-                {['library', 'profile', 'connections'].map(tabId => (
+              <div className="grid grid-cols-2 gap-2.5 mb-3">
+                {['fitness', 'library', 'profile', 'connections'].map(tabId => (
                   <MobileMenuGridBtn key={tabId} icon={TABS[tabId].icon} label={TABS[tabId].shortLabel} active={activeTab === tabId} onClick={() => handleTabChange(tabId)} />
                 ))}
               </div>
+
+              <button
+                type="button"
+                onClick={() => { setIsMobileMenuOpen(false); setShowLandingOverlay(true); }}
+                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-300 hover:text-zinc-100 text-xs font-semibold mb-2"
+              >
+                <BookOpen className="w-4 h-4 text-volt-400" /> {tr('Početna stranica & Vodič', 'Home Page & Guide')}
+              </button>
 
               <button
                 onClick={() => { setIsMobileMenuOpen(false); handleLogout(); }}
@@ -1275,6 +1321,17 @@ export default function App() {
         onDismissForNow={() => setShowRecoveryModal(false)}
       />
 
+      {/* POČETNA STRANICA & VODIČ OVERLAY (bez odjave i bez prekida aktivnog treninga) */}
+      {showLandingOverlay && (
+        <div className="fixed inset-0 z-[80] overflow-y-auto bg-zinc-950 animate-in fade-in duration-150">
+          <LandingPage
+            isReturningUser={true}
+            onReturnToApp={() => setShowLandingOverlay(false)}
+            onOpenDesktopModal={!isDesktopApp ? () => setShowDesktopModal(true) : undefined}
+          />
+        </div>
+      )}
+
       {/* DESKTOP APP DOWNLOAD MODAL */}
       <DesktopDownloadModal
         isOpen={showDesktopModal}
@@ -1284,30 +1341,32 @@ export default function App() {
   );
 }
 
-function NavItem({ icon, label, code, active, liveBadge, onClick, collapsed }) {
+function NavItem({ icon, label, active, liveBadge, onClick, collapsed }) {
   return (
     <button
       onClick={onClick}
       title={collapsed ? label : undefined}
-      className={`w-full flex items-center justify-center md:justify-start px-0 md:px-2.5 py-2.5 short:py-1.5 rounded-lg transition-all relative group ${
+      className={`w-full flex items-center justify-center md:justify-start px-0 md:px-2.5 py-2 short:py-1.5 rounded-lg transition-colors relative group ${
         active
-          ? 'bg-volt-400/10 text-volt-400 font-semibold border border-volt-400/25 shadow-hardware'
-          : 'text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-100 border border-transparent'
+          ? 'bg-zinc-800/85 text-zinc-50 font-semibold'
+          : 'text-zinc-400 hover:bg-zinc-800/45 hover:text-zinc-100'
       }`}
     >
       {active && <div className="absolute left-0 top-2 bottom-2 w-[3px] bg-volt-400 rounded-r" />}
       <div className="relative shrink-0">
-        {React.cloneElement(icon, { className: `w-[18px] h-[18px] ${active ? 'text-volt-400' : 'text-zinc-500 group-hover:text-zinc-300'}` })}
+        {React.cloneElement(icon, { className: `w-[17px] h-[17px] ${active ? 'text-volt-400' : 'text-zinc-500 group-hover:text-zinc-300'}` })}
         {liveBadge && (
-          <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-volt-400 animate-ping" />
+          <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-volt-400 animate-ping" />
         )}
       </div>
       {!collapsed && (
-        <div className="ml-3 flex items-center justify-between flex-1 min-w-0">
+        <div className="ml-2.5 flex items-center justify-between flex-1 min-w-0">
           <span className="text-[13px] truncate">{label}</span>
-          <span className={`font-mono text-[9px] tracking-wider uppercase ${active ? 'text-volt-400/80' : 'text-zinc-600 group-hover:text-zinc-500'}`}>
-            {liveBadge ? 'LIVE' : code}
-          </span>
+          {liveBadge && (
+            <span className="font-mono text-[9px] font-bold tracking-wider uppercase text-volt-400">
+              LIVE
+            </span>
+          )}
         </div>
       )}
     </button>
