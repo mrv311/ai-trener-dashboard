@@ -49,6 +49,9 @@ export function getRedirectUri() {
   if (origin.includes('localhost') || origin.includes('127.0.0.1')) {
     return 'http://localhost:5173/';
   }
+  if (/^https:\/\/ergvibe(?:-[a-z0-9-]+)?\.vercel\.app$/i.test(origin)) {
+    return `${origin.replace(/\/+$/, '')}/`;
+  }
   return 'https://ergvibe.vercel.app/';
 }
 
