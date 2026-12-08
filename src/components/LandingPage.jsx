@@ -4,6 +4,7 @@ import { startIntervalsOAuth } from '../services/intervalsOAuth';
 import {
   Activity,
   AlertCircle,
+  ArrowLeft,
   ArrowRight,
   Bluetooth,
   Calendar,
@@ -239,7 +240,14 @@ function CockpitPreviewMockup({ tr }) {
   );
 }
 
-export default function LandingPage({ onGuestLogin, authNotice, onClearNotice, onOpenDesktopModal }) {
+export default function LandingPage({
+  onGuestLogin,
+  authNotice,
+  onClearNotice,
+  onOpenDesktopModal,
+  isReturningUser = false,
+  onReturnToApp = null,
+}) {
   const { tr } = useI18n();
   const [showAuthModal, setShowAuthModal] = useState(Boolean(authNotice));
   const [isLogin, setIsLogin] = useState(true);
@@ -258,15 +266,21 @@ export default function LandingPage({ onGuestLogin, authNotice, onClearNotice, o
     }
   }, [authNotice]);
 
-  // Zatvori modal na Escape
+  // Zatvori modal ili overlay na Escape
   useEffect(() => {
-    if (!showAuthModal) return;
+    if (!showAuthModal && !(isReturningUser && onReturnToApp)) return;
     const onKey = (e) => {
-      if (e.key === 'Escape') setShowAuthModal(false);
+      if (e.key === 'Escape') {
+        if (showAuthModal) {
+          setShowAuthModal(false);
+        } else if (isReturningUser && onReturnToApp) {
+          onReturnToApp();
+        }
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [showAuthModal]);
+  }, [showAuthModal, isReturningUser, onReturnToApp]);
 
   const openSignIn = (loginMode = true) => {
     setIsLogin(loginMode);
@@ -467,23 +481,36 @@ export default function LandingPage({ onGuestLogin, authNotice, onClearNotice, o
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => openSignIn(true)}
-              className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-850 text-zinc-200 border border-zinc-800 hover:border-zinc-700 text-xs font-medium transition-colors"
-            >
-              {tr('Prijava', 'Sign In')}
-            </button>
-
-            {onGuestLogin && (
+            {isReturningUser && onReturnToApp ? (
               <button
                 type="button"
-                onClick={onGuestLogin}
+                onClick={onReturnToApp}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-volt-400 hover:bg-volt-300 text-zinc-950 text-xs font-semibold transition-colors"
               >
-                <span>{tr('Kreni besplatno', 'Start Free')}</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>{tr('Povratak u aplikaciju', 'Back to App')}</span>
               </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => openSignIn(true)}
+                  className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-850 text-zinc-200 border border-zinc-800 hover:border-zinc-700 text-xs font-medium transition-colors"
+                >
+                  {tr('Prijava', 'Sign In')}
+                </button>
+
+                {onGuestLogin && (
+                  <button
+                    type="button"
+                    onClick={onGuestLogin}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-volt-400 hover:bg-volt-300 text-zinc-950 text-xs font-semibold transition-colors"
+                  >
+                    <span>{tr('Kreni besplatno', 'Start Free')}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -537,25 +564,38 @@ export default function LandingPage({ onGuestLogin, authNotice, onClearNotice, o
 
             {/* Glavni CTA gumbi */}
             <div className="flex flex-wrap items-center gap-3 pt-1">
-              {onGuestLogin && (
+              {isReturningUser && onReturnToApp ? (
                 <button
                   type="button"
-                  onClick={onGuestLogin}
+                  onClick={onReturnToApp}
                   className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-volt-400 hover:bg-volt-300 text-zinc-950 font-semibold text-sm transition-colors"
                 >
-                  <Play className="w-4 h-4 fill-current" />
-                  <span>{tr('Isprobaj odmah bez računa', 'Try Now Without Account')}</span>
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>{tr('Povratak u aplikaciju', 'Back to App')}</span>
                 </button>
-              )}
+              ) : (
+                <>
+                  {onGuestLogin && (
+                    <button
+                      type="button"
+                      onClick={onGuestLogin}
+                      className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-volt-400 hover:bg-volt-300 text-zinc-950 font-semibold text-sm transition-colors"
+                    >
+                      <Play className="w-4 h-4 fill-current" />
+                      <span>{tr('Isprobaj odmah bez računa', 'Try Now Without Account')}</span>
+                    </button>
+                  )}
 
-              <button
-                type="button"
-                onClick={() => openSignIn(true)}
-                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-zinc-900 hover:bg-zinc-850 text-zinc-100 border border-zinc-700/90 hover:border-volt-400/50 font-semibold text-sm transition-colors"
-              >
-                <LinkIcon className="w-4 h-4 text-volt-400" />
-                <span>{tr('Prijava / Intervals.icu', 'Sign In / Intervals.icu')}</span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => openSignIn(true)}
+                    className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-zinc-900 hover:bg-zinc-850 text-zinc-100 border border-zinc-700/90 hover:border-volt-400/50 font-semibold text-sm transition-colors"
+                  >
+                    <LinkIcon className="w-4 h-4 text-volt-400" />
+                    <span>{tr('Prijava / Intervals.icu', 'Sign In / Intervals.icu')}</span>
+                  </button>
+                </>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 text-xs text-zinc-400">
@@ -848,24 +888,37 @@ export default function LandingPage({ onGuestLogin, authNotice, onClearNotice, o
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3 shrink-0">
-            {onGuestLogin && (
+            {isReturningUser && onReturnToApp ? (
               <button
                 type="button"
-                onClick={onGuestLogin}
+                onClick={onReturnToApp}
                 className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-volt-400 hover:bg-volt-300 text-zinc-950 font-semibold text-sm transition-colors"
               >
-                <Play className="w-4 h-4 fill-current" />
-                <span>{tr('Kreni odmah (Gost)', 'Start Now (Guest)')}</span>
+                <ArrowLeft className="w-4 h-4" />
+                <span>{tr('Povratak u aplikaciju', 'Back to App')}</span>
               </button>
+            ) : (
+              <>
+                {onGuestLogin && (
+                  <button
+                    type="button"
+                    onClick={onGuestLogin}
+                    className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-volt-400 hover:bg-volt-300 text-zinc-950 font-semibold text-sm transition-colors"
+                  >
+                    <Play className="w-4 h-4 fill-current" />
+                    <span>{tr('Kreni odmah (Gost)', 'Start Now (Guest)')}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => openSignIn(true)}
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-zinc-950 hover:bg-zinc-850 text-zinc-100 border border-zinc-700 font-semibold text-sm transition-colors"
+                >
+                  <LinkIcon className="w-4 h-4 text-volt-400" />
+                  <span>{tr('Prijava / Registracija', 'Sign In / Sign Up')}</span>
+                </button>
+              </>
             )}
-            <button
-              type="button"
-              onClick={() => openSignIn(true)}
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-zinc-950 hover:bg-zinc-850 text-zinc-100 border border-zinc-700 font-semibold text-sm transition-colors"
-            >
-              <LinkIcon className="w-4 h-4 text-volt-400" />
-              <span>{tr('Prijava / Registracija', 'Sign In / Sign Up')}</span>
-            </button>
           </div>
         </div>
       </section>

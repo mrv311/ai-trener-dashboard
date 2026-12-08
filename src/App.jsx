@@ -3,7 +3,7 @@ import {
   Activity, Calendar as CalendarIcon,
   User, Loader2, Monitor, LogOut, Link as LinkIcon,
   MoreHorizontal, X, Database, ClipboardList, PanelLeftClose, PanelLeftOpen,
-  LogIn, Sparkles, RefreshCw, CheckCircle2, AlertCircle, RotateCcw, Play, Download
+  LogIn, Sparkles, RefreshCw, CheckCircle2, AlertCircle, RotateCcw, Play, Download, BookOpen
 } from 'lucide-react';
 
 import CalendarTab from './components/CalendarTab';
@@ -111,6 +111,7 @@ export default function App() {
 
   const [selectedWorkout, setSelectedWorkout] = useState(null);
   const [authNotice, setAuthNotice] = useState(null);
+  const [showLandingOverlay, setShowLandingOverlay] = useState(false);
   const mainContentRef = useRef(null);
   const [oauthProvider, setOauthProvider] = useState(() => {
     if (typeof window === 'undefined') return null;
@@ -781,12 +782,17 @@ export default function App() {
         <div className={`h-[52px] short:h-11 flex items-center border-b border-zinc-800/80 shrink-0 ${isSidebarCollapsed ? 'justify-center px-2' : 'justify-between px-3'}`}>
           {!isSidebarCollapsed ? (
             <>
-              <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setShowLandingOverlay(true)}
+                title={tr('Početna stranica & vodič', 'Home page & guide')}
+                className="flex items-center gap-2.5 min-w-0 text-left group hover:opacity-90 transition-opacity"
+              >
                 <BrandLogo size={30} spinning={isTrainerPlaying} />
                 <div className="font-display font-bold text-lg tracking-wide uppercase text-zinc-100 whitespace-nowrap leading-none">
                   ERG<span className="text-volt-400">VIBE</span>
                 </div>
-              </div>
+              </button>
               <button
                 onClick={() => setIsSidebarCollapsed(true)}
                 className="p-1.5 rounded-md text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800/80 transition-colors shrink-0"
@@ -881,6 +887,18 @@ export default function App() {
               {!isSidebarCollapsed && <span className="ml-2.5 text-xs font-semibold">{tr('Prijava / Oblak', 'Sign In')}</span>}
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => setShowLandingOverlay(true)}
+            title={tr('Početna stranica & vodič za korištenje', 'Home page & user guide')}
+            className="w-full flex items-center justify-center md:justify-start px-0 md:px-2.5 py-2 short:py-1.5 rounded-lg transition-all text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-200"
+          >
+            <BookOpen className="w-4 h-4 shrink-0 text-zinc-500" />
+            {!isSidebarCollapsed && (
+              <span className="ml-2.5 text-xs font-medium">{tr('Početna & Vodič', 'Home & Guide')}</span>
+            )}
+          </button>
 
           <button
             onClick={() => handleTabChange('connections')}
@@ -1214,6 +1232,14 @@ export default function App() {
               </div>
 
               <button
+                type="button"
+                onClick={() => { setIsMobileMenuOpen(false); setShowLandingOverlay(true); }}
+                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-300 hover:text-zinc-100 text-xs font-semibold mb-2"
+              >
+                <BookOpen className="w-4 h-4 text-volt-400" /> {tr('Početna stranica & Vodič', 'Home Page & Guide')}
+              </button>
+
+              <button
                 onClick={() => { setIsMobileMenuOpen(false); handleLogout(); }}
                 className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-rose-400 text-xs font-semibold mt-1"
               >
@@ -1256,6 +1282,17 @@ export default function App() {
         onDiscard={handleDiscardRecoveredWorkout}
         onDismissForNow={() => setShowRecoveryModal(false)}
       />
+
+      {/* POČETNA STRANICA & VODIČ OVERLAY (bez odjave i bez prekida aktivnog treninga) */}
+      {showLandingOverlay && (
+        <div className="fixed inset-0 z-[80] overflow-y-auto bg-zinc-950 animate-in fade-in duration-150">
+          <LandingPage
+            isReturningUser={true}
+            onReturnToApp={() => setShowLandingOverlay(false)}
+            onOpenDesktopModal={!isDesktopApp ? () => setShowDesktopModal(true) : undefined}
+          />
+        </div>
+      )}
 
       {/* DESKTOP APP DOWNLOAD MODAL */}
       <DesktopDownloadModal
