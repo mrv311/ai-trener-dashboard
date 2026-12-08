@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { Bluetooth, BluetoothConnected, Heart, Zap, Play, Pause, Square, FastForward, Plus, Minus, Settings2, Award, UploadCloud, CheckCircle2, Activity, X, Gamepad2, Radio, ArrowUpDown, RotateCcw, Battery, Maximize2, Minimize2, PictureInPicture2, Loader2, AlertCircle, FileText, Copy, Trash2, Search, ShieldCheck } from 'lucide-react';
+import { Bluetooth, BluetoothConnected, Heart, Zap, Play, Pause, Square, FastForward, Plus, Minus, Settings2, Award, UploadCloud, CheckCircle2, Activity, X, Gamepad2, Radio, ArrowUpDown, RotateCcw, Battery, Maximize2, Minimize2, PictureInPicture2, Loader2, AlertCircle, FileText, Copy, Trash2, Search, ShieldCheck, ListChecks } from 'lucide-react';
 import TrainerModals from './trainer/TrainerModals';
 import TrainerGraph from './trainer/TrainerGraph';
+import TrainerIntervalList from './trainer/TrainerIntervalList';
 import { useTrainerMiniHud, TrainerMiniHudPortal } from './trainer/TrainerMiniHud';
 import { getZoneColorForTrainer, calculateCogganMetrics, calculateEF, calculateVI, calculateAerobicDecoupling } from '../utils/performanceMetrics';
 import { exportToTCX, exportToFIT, buildFitUint8Array } from '../utils/exportUtils';
@@ -507,6 +508,8 @@ export default function TrainerTab({
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [showHardwareDrawer]);
+  const [showIntervalList, setShowIntervalList] = useState(true);
+  const [stepCompletionMap, setStepCompletionMap] = useState({});
   const [intervalSummary, setIntervalSummary] = useState(null);
   const intervalSummaryTimerRef = useRef(null);
   const prevStepIndexRef = useRef(0);
@@ -808,6 +811,7 @@ export default function TrainerTab({
         setShowStopPrompt(false);
         setShowExtendPrompt(false);
         dismissIntervalSummary();
+        setStepCompletionMap({});
         prevStepIndexRef.current = 0;
         suppressNextIntervalSummaryRef.current = true;
         setIntervalsUploadStatus(null);
@@ -922,6 +926,7 @@ export default function TrainerTab({
     setShowStopPrompt(false);
     setShowExtendPrompt(false);
     dismissIntervalSummary();
+    setStepCompletionMap({});
     prevStepIndexRef.current = 0;
     suppressNextIntervalSummaryRef.current = true;
     setSummaryStats(null);
@@ -1089,8 +1094,13 @@ export default function TrainerTab({
     };
   }, [isPlaying, totalDuration]);
 
+  const evaluateStepCompletionRef = useRef(null);
+
   useEffect(() => {
     if (isPlaying && elapsedTime >= totalDuration && !isFinished && !showExtendPrompt && !showStopPrompt) {
+      if (workoutRecipe.length > 0 && evaluateStepCompletionRef.current) {
+        evaluateStepCompletionRef.current(workoutRecipe.length - 1);
+      }
       setIsPlaying(false);
       setIsAutoPaused(false);
       dismissIntervalSummary();
@@ -1100,7 +1110,7 @@ export default function TrainerTab({
       playBeep(980, 0.16);
       closeMiniHudRef.current();
     }
-  }, [elapsedTime, isPlaying, totalDuration, isFinished, showExtendPrompt, showStopPrompt, dismissIntervalSummary]);
+  }, [elapsedTime, isPlaying, totalDuration, isFinished, showExtendPrompt, showStopPrompt, dismissIntervalSummary, workoutRecipe.length]);
 
   // 15s automatsko odbrojavanje na Extend prozoru (ako korisnik već siđe s bicikla, samo spremi trening)
   useEffect(() => {
@@ -1302,6 +1312,79 @@ export default function TrainerTab({
   const minTargetWatts = Math.round(((currentStep.powerMin || currentStep.power || 50) / 100) * ftpValue * (ergIntensity / 100));
   const maxTargetWatts = Math.round(((currentStep.powerMax || currentStep.power || 50) / 100) * ftpValue * (ergIntensity / 100));
 
+  // Evaluacija odrađenog intervala za Zwift-stil popis intervala (kvačica SAMO ako je blok odrađen!)
+  const evaluateStepCompletion = useCallback((stepIdx) => {
+    if (stepIdx < 0 || stepIdx >= workoutRecipe.length) return;
+    const step = workoutRecipe[stepIdx];
+    if (!step) return;
+
+    const durationSec = Math.max(1, Number(step.duration) || 0);
+    let stepStart = 0;
+    for (let i = 0; i < stepIdx; i += 1) {
+      stepStart += Number(workoutRecipe[i]?.duration) || 0;
+    }
+    const stepEnd = stepStart + durationSec;
+
+    const samples = (historyRef.current || []).filter((h) =>
+      stepStart === 0 ? h.time >= 0 && h.time <= stepEnd : h.time > stepStart && h.time <= stepEnd
+    );
+
+    const minRequiredSamples = Math.max(1, Math.floor(durationSec * 0.65));
+    if (samples.length < minRequiredSamples) {
+      setStepCompletionMap((prev) => ({
+        ...prev,
+        [stepIdx]: { status: 'missed', avgPower: 0, compliancePct: 0 }
+      }));
+      return;
+    }
+
+    const avgPower = Math.round(
+      samples.reduce((sum, s) => sum + (Number(s.power) || 0), 0) / samples.length
+    );
+
+    const stepPct = Number(step.power) || 50;
+    const scale = ergIntensity / 100;
+    const stepIsRange = !!(
+      step.isRange &&
+      !step.ramp &&
+      step.powerMin &&
+      step.powerMax &&
+      step.powerMin !== step.powerMax
+    );
+    const stepIsRamp = !!(step.ramp && step.powerStart != null && step.powerEnd != null && step.powerStart !== step.powerEnd);
+    const targetMinW = Math.round(((step.powerMin || stepPct) / 100) * ftpValue * scale);
+    const targetMaxW = Math.round(((step.powerMax || stepPct) / 100) * ftpValue * scale);
+    const targetPower = stepIsRamp
+      ? Math.round((((Number(step.powerStart) + Number(step.powerEnd)) / 2) / 100) * ftpValue * scale)
+      : stepIsRange
+      ? Math.round((targetMinW + targetMaxW) / 2)
+      : Math.round((stepPct / 100) * ftpValue * scale);
+
+    const hasLivePowerSensor = isPowerConnected || isPmConnected;
+    const compliancePct = targetPower > 0 ? Math.round((avgPower / targetPower) * 100) : 100;
+
+    let earned = false;
+    if (!hasLivePowerSensor) {
+      // Demo / bez spojenog senzora: prirodno odvožen cijeli interval dobiva oznaku
+      earned = true;
+    } else if (avgPower > 0) {
+      const floorRef = stepIsRange ? targetMinW : targetPower;
+      const minAcceptableW = Math.max(25, floorRef - Math.max(18, floorRef * 0.15));
+      earned = avgPower >= minAcceptableW;
+    }
+
+    setStepCompletionMap((prev) => ({
+      ...prev,
+      [stepIdx]: {
+        status: earned ? 'completed' : 'missed',
+        avgPower,
+        compliancePct: hasLivePowerSensor ? compliancePct : 100
+      }
+    }));
+  }, [workoutRecipe, ergIntensity, ftpValue, isPowerConnected, isPmConnected]);
+
+  evaluateStepCompletionRef.current = evaluateStepCompletion;
+
   // Sažetak odrađenog intervala (TrainerRoad stil) pri prirodnom prijelazu na sljedeći blok
   useEffect(() => {
     const prevIdx = prevStepIndexRef.current;
@@ -1323,6 +1406,9 @@ export default function TrainerTab({
     ) {
       return;
     }
+
+    // Zabilježi odrađeni status za SVAKI prirodno završeni interval (uključujući i kratke 15s/30s blokove)
+    evaluateStepCompletion(prevIdx);
 
     const completedStep = workoutRecipe[prevIdx];
     if (!completedStep) return;
@@ -3050,6 +3136,15 @@ export default function TrainerTab({
   const handleSkip = () => {
     suppressNextIntervalSummaryRef.current = true;
     dismissIntervalSummary();
+    const currentDur = Number(workoutRecipe[currentStepIndex]?.duration) || 0;
+    if (currentDur > 0 && stepElapsed >= currentDur * 0.8) {
+      evaluateStepCompletion(currentStepIndex);
+    } else {
+      setStepCompletionMap((prev) => ({
+        ...prev,
+        [currentStepIndex]: { status: 'missed', avgPower: 0, compliancePct: 0 }
+      }));
+    }
     let accumulatedToNext = 0;
     for (let i = 0; i <= currentStepIndex; i++) accumulatedToNext += workoutRecipe[i].duration;
     if (currentStepIndex < workoutRecipe.length - 1) {
@@ -3077,6 +3172,15 @@ export default function TrainerTab({
     for (let i = 0; i < currentStepIndex; i++) {
       stepStart += workoutRecipe[i].duration;
     }
+    const targetIdx = (stepElapsed > 5 || currentStepIndex === 0)
+      ? currentStepIndex
+      : Math.max(0, currentStepIndex - 1);
+    setStepCompletionMap((prev) => {
+      if (!(targetIdx in prev)) return prev;
+      const next = { ...prev };
+      delete next[targetIdx];
+      return next;
+    });
     if (stepElapsed > 5 || currentStepIndex === 0) {
       setElapsedTime(stepStart);
     } else {
@@ -5056,8 +5160,27 @@ export default function TrainerTab({
           </div>
         </div>
 
-        {/* DESNA ZONA: Uvijek fiksno vidljive ključne kontrole (Auto-Pause, Mini-HUD, Fullscreen, Zatvori) */}
+        {/* DESNA ZONA: Uvijek fiksno vidljive ključne kontrole (Intervali, Auto-Pause, Mini-HUD, Fullscreen, Zatvori) */}
         <div className="flex items-center gap-1.5 shrink-0">
+          {workoutRecipe.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setShowIntervalList((v) => !v)}
+              title={
+                showIntervalList
+                  ? tr('Sakrij popis intervala', 'Hide intervals list')
+                  : tr('Prikaži popis intervala', 'Show intervals list')
+              }
+              className={`flex items-center gap-1.5 px-2 py-1.5 short:py-1 rounded-lg border text-xs font-medium transition-colors ${
+                showIntervalList
+                  ? 'bg-volt-400/15 text-volt-300 border-volt-400/35'
+                  : 'bg-zinc-950/80 hover:bg-zinc-900 text-zinc-400 hover:text-zinc-200 border-zinc-800/90'
+              }`}
+            >
+              <ListChecks className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden xl:inline whitespace-nowrap">{tr('Intervali', 'Intervals')}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={toggleAutoPause}
@@ -5520,8 +5643,39 @@ export default function TrainerTab({
       )}
 
       {/* GLAVNI TELEMETRIJSKI GRID */}
-      <div className="grid grid-cols-1 md:grid-cols-2 md:short:grid-cols-3 lg:grid-cols-3 gap-2 md:gap-3 short:gap-1.5 flex-[1.15] min-h-0" style={{ minHeight: 0 }}>
-        <div className="md:col-span-2 md:short:col-span-2 lg:col-span-2 carbon-panel bg-telemetry-grid rounded-xl p-2.5 md:p-4 short:p-2.5 vshort:p-2 flex flex-col relative overflow-hidden min-h-0">
+      <div
+        className={`grid gap-2 md:gap-3 short:gap-1.5 flex-[1.15] min-h-0 ${
+          workoutRecipe.length > 1 && showIntervalList
+            ? 'grid-cols-1 md:short:grid-cols-[235px_minmax(0,1fr)_205px] lg:grid-cols-[248px_minmax(0,1fr)_215px] xl:grid-cols-[276px_minmax(0,1fr)_240px]'
+            : 'grid-cols-1 md:grid-cols-2 md:short:grid-cols-3 lg:grid-cols-3'
+        }`}
+        style={{ minHeight: 0 }}
+      >
+        {workoutRecipe.length > 1 && showIntervalList && (
+          <div className="order-3 md:short:order-1 lg:order-1 min-h-0 max-h-[190px] md:short:max-h-none lg:max-h-none">
+            <TrainerIntervalList
+              workoutRecipe={workoutRecipe}
+              currentStepIndex={currentStepIndex}
+              stepElapsed={stepElapsed}
+              stepRemaining={stepRemaining}
+              ftpValue={ftpValue}
+              ergIntensity={ergIntensity}
+              stepCompletionMap={stepCompletionMap}
+              isPlaying={isPlaying}
+              isFinished={isFinished}
+              displayStepName={displayStepName}
+              onClose={() => setShowIntervalList(false)}
+            />
+          </div>
+        )}
+
+        <div
+          className={`${
+            workoutRecipe.length > 1 && showIntervalList
+              ? 'order-1 md:short:order-2 lg:order-2'
+              : 'md:col-span-2 md:short:col-span-2 lg:col-span-2'
+          } carbon-panel bg-telemetry-grid rounded-xl p-2.5 md:p-4 short:p-2.5 vshort:p-2 flex flex-col relative overflow-hidden min-h-0`}
+        >
           <div className={`absolute top-0 left-0 w-full h-[3px] ${getZoneColorForTrainer(currentStep.power)} transition-colors duration-500`} />
 
           {/* PLUTAJUĆI HUD ZA PROMJENU VIRTUALNE BRZINE / ZWIFT CLICK */}
@@ -5787,7 +5941,7 @@ export default function TrainerTab({
           </div>
         </div>
 
-        <div className="flex sm:flex-col md:flex-row md:short:flex-col lg:flex-col gap-2 md:gap-3 short:gap-1.5 shrink-1 min-h-0">
+        <div className={`flex sm:flex-col md:flex-row md:short:flex-col lg:flex-col gap-2 md:gap-3 short:gap-1.5 shrink-1 min-h-0 ${workoutRecipe.length > 1 && showIntervalList ? 'order-2 md:short:order-3 lg:order-3' : ''}`}>
           <div className="carbon-panel rounded-xl p-2.5 md:p-3.5 short:p-2 vshort:py-1.5 vshort:px-2.5 flex-1 flex flex-col justify-between relative group hover:border-zinc-700 transition-colors min-h-0">
             <div className="flex items-center justify-between w-full">
               <span className="text-zinc-400 font-medium uppercase tracking-wider text-[11px] short:text-[10px] flex items-center gap-1.5">
