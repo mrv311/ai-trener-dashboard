@@ -1778,7 +1778,7 @@ export default function TrainerTab({
       try { device.removeEventListener('gattserverdisconnected', onTrainerDisconnected); } catch { /* ignore */ }
     };
 
-    const sendFtmsHandshakeOp = async (controlPoint, opCode, opLabel) => {
+    const sendFtmsHandshakeOp = async (controlPoint, opCode, opLabel, acceptCodes = [0x01]) => {
       for (let opTry = 1; opTry <= 2; opTry += 1) {
         let waiterTimer = null;
         const respPromise = new Promise((resolve) => {
@@ -1802,8 +1802,8 @@ export default function TrainerTab({
         const respCode = await respPromise;
         if (waiterTimer) clearTimeout(waiterTimer);
 
-        // 0x01 = Success, null = neki trenažeri ne šalju 0x80 indikaciju ali prihvate writeValueWithResponse
-        if (respCode === 0x01 || respCode === null) {
+        // 0x01 = Success, null = neki trenažeri ne šalju 0x80 indikaciju; za 0x07 (Start) 0x04 znači da je trenažer već pokrenut
+        if (respCode === null || acceptCodes.includes(respCode)) {
           return { ok: true, respCode };
         }
         logBleEvent(
@@ -1825,6 +1825,8 @@ export default function TrainerTab({
       cleanupTrainerListeners(false);
       let hasCpsPower = false;
       let hasCpsCadence = false;
+      let lastControlReacquireAt = 0;
+      let lastFtmsRespWarnAt = 0;
 
       try {
         logBleEvent(
@@ -1941,23 +1943,31 @@ export default function TrainerTab({
                 pending.resolve(result);
               }
 
-              // 0x04 = Control Not Permitted -> trenažer je izgubio kontrolnu sesiju, automatski preuzmi natrag!
-              if (result === 0x04 && reqOp !== 0x00) {
-                logBleEvent(
-                  'warn',
-                  'TRAINER',
-                  coreTr(
-                    `FTMS odbio naredbu 0x${reqOp.toString(16).padStart(2, '0')} (Control Not Permitted 0x04) — ponovno preuzimam kontrolu`,
-                    `FTMS rejected 0x${reqOp.toString(16).padStart(2, '0')} (Control Not Permitted 0x04) — re-acquiring control`
-                  ),
-                  devLabel
-                );
-                enqueueFtmsWrite(controlPoint, new Uint8Array([0x00]));
-                enqueueFtmsWrite(controlPoint, new Uint8Array([0x07]));
-                setTimeout(() => {
-                  if (dispatchErgTargetRef.current) dispatchErgTargetRef.current(false, true);
-                  if (dispatchResTargetRef.current) dispatchResTargetRef.current();
-                }, 280);
+              // Tijekom inicijalnog FTMS handshakea (0x00/0x07) odgovore obrađuje sendFtmsHandshakeOp — ne šalji paralelne komande!
+              if (isSettingUp) return;
+
+              // Bluetooth SIG FTMS 1.0 tablica rezultata:
+              // 0x01=Success, 0x02=Op Code Not Supported, 0x03=Invalid Parameter,
+              // 0x04=Operation Failed (npr. 0x07 kad je trenažer već pokrenut), 0x05=Control Not Permitted!
+              if (result === 0x05 && reqOp !== 0x00 && reqOp !== 0x07) {
+                const now = Date.now();
+                if (now - lastControlReacquireAt >= 5000) {
+                  lastControlReacquireAt = now;
+                  logBleEvent(
+                    'warn',
+                    'TRAINER',
+                    coreTr(
+                      `FTMS odbio 0x${reqOp.toString(16).padStart(2, '0')} (Control Not Permitted 0x05) — ponovno preuzimam kontrolu (0x00)`,
+                      `FTMS rejected 0x${reqOp.toString(16).padStart(2, '0')} (Control Not Permitted 0x05) — re-acquiring control (0x00)`
+                    ),
+                    devLabel
+                  );
+                  enqueueFtmsWrite(controlPoint, new Uint8Array([0x00]));
+                  setTimeout(() => {
+                    if (dispatchErgTargetRef.current) dispatchErgTargetRef.current(false, true);
+                    if (dispatchResTargetRef.current) dispatchResTargetRef.current();
+                  }, 280);
+                }
               } else if (reqOp === 0x04 && result === 0x03) {
                 // Invalid Parameter za Set Target Resistance (razlika uint8 vs sint16 među FTMS firmwareima)
                 if (!resFormatFlippedRef.current) {
@@ -1973,15 +1983,26 @@ export default function TrainerTab({
                 console.warn('[FTMS] 0x04 nije podržan na ovom trenažeru; automatski prebacujem na 0x11 SIM nagib.');
                 setResPhysicsMode('SIM');
               } else if (result !== 0x01 && reqOp !== 0x00 && reqOp !== 0x07) {
-                logBleEvent(
-                  'warn',
-                  'TRAINER',
-                  coreTr(
-                    `FTMS odgovor za 0x${reqOp.toString(16).padStart(2, '0')}: kod 0x${result.toString(16).padStart(2, '0')}`,
-                    `FTMS response for 0x${reqOp.toString(16).padStart(2, '0')}: code 0x${result.toString(16).padStart(2, '0')}`
-                  ),
-                  devLabel
-                );
+                const now = Date.now();
+                if (now - lastFtmsRespWarnAt >= 4000) {
+                  lastFtmsRespWarnAt = now;
+                  const resultNames = {
+                    0x02: 'Not Supported',
+                    0x03: 'Invalid Parameter',
+                    0x04: 'Operation Failed',
+                    0x05: 'Control Not Permitted'
+                  };
+                  const label = resultNames[result] ? ` (${resultNames[result]})` : '';
+                  logBleEvent(
+                    'warn',
+                    'TRAINER',
+                    coreTr(
+                      `FTMS odgovor za 0x${reqOp.toString(16).padStart(2, '0')}: 0x${result.toString(16).padStart(2, '0')}${label}`,
+                      `FTMS response for 0x${reqOp.toString(16).padStart(2, '0')}: 0x${result.toString(16).padStart(2, '0')}${label}`
+                    ),
+                    devLabel
+                  );
+                }
               }
             }
           };
@@ -1990,25 +2011,31 @@ export default function TrainerTab({
             try { controlPoint.removeEventListener('characteristicvaluechanged', onControlPointIndication); } catch { /* ignore */ }
           });
 
-          // Prvo zatraži kontrolu (0x00) i pokreni FTMS sesiju (0x07) uz provjeru odgovora PRIJE postavljanja React statea!
-          const ctrlRes = await sendFtmsHandshakeOp(controlPoint, 0x00, 'Request Control (0x00)');
+          // Prvo zatraži kontrolu (0x00), zatim Start/Resume (0x07) — na Diretu 0x07 vraća 0x04 (Operation Failed) ako je sesija već aktivna!
+          const ctrlRes = await sendFtmsHandshakeOp(controlPoint, 0x00, 'Request Control (0x00)', [0x01]);
           if (!ctrlRes.ok) {
             throw new Error('FTMS Request Control (0x00) failed');
           }
           await sleepMs(120);
-          const startRes = await sendFtmsHandshakeOp(controlPoint, 0x07, 'Start/Resume (0x07)');
+          const startRes = await sendFtmsHandshakeOp(controlPoint, 0x07, 'Start/Resume (0x07)', [0x01, 0x04, 0x02]);
           await sleepMs(120);
 
           isSettingUp = false;
           setIsPowerConnected(true);
           setFtmsStatus('ready');
           setFtmsControlChar(controlPoint);
+          const startNote =
+            startRes.respCode === 0x04
+              ? coreTr(' (već aktivan)', ' (already active)')
+              : startRes.ok
+                ? ''
+                : coreTr(' (0x07 bez potvrde)', ' (0x07 unconfirmed)');
           logBleEvent(
             'ok',
             'TRAINER',
             coreTr(
-              `FTMS kontrola (0x00) i Start (0x07) potvrđeni${startRes.ok ? '' : ' (0x07 bez potvrde)'}`,
-              `FTMS control (0x00) & Start (0x07) verified${startRes.ok ? '' : ' (0x07 unconfirmed)'}`
+              `FTMS kontrola (0x00) i Start (0x07) potvrđeni${startNote}`,
+              `FTMS control (0x00) & Start (0x07) verified${startNote}`
             ),
             devLabel
           );
