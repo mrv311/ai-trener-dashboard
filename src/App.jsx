@@ -3,9 +3,10 @@ import {
   Activity, Calendar as CalendarIcon,
   User, Loader2, Monitor, LogOut, Link as LinkIcon,
   MoreHorizontal, X, Database, ClipboardList, PanelLeftClose, PanelLeftOpen,
-  LogIn, Sparkles, RefreshCw, CheckCircle2, AlertCircle, RotateCcw, Play, Download, BookOpen
+  LogIn, Sparkles, RefreshCw, CheckCircle2, AlertCircle, RotateCcw, Play, Download, BookOpen, Home
 } from 'lucide-react';
 
+import HomeTab from './components/HomeTab';
 import CalendarTab from './components/CalendarTab';
 import TrainerTab from './components/TrainerTab';
 import FitnessTab from './components/FitnessTab';
@@ -49,6 +50,7 @@ const DEFAULT_GUEST_PROFILE = {
 
 // 1. Centralizirana konfiguracija tabova za lakše održavanje
 const TAB_CONFIG = {
+  home: { labelHr: 'Početna · Danas', labelEn: 'Home · Today', shortHr: 'Početna', shortEn: 'Home', code: 'HOM', icon: <Home />, component: HomeTab },
   calendar: { labelHr: 'Kalendar Treninga', labelEn: 'Training Calendar', shortHr: 'Kalendar', shortEn: 'Calendar', code: 'CAL', icon: <CalendarIcon />, component: CalendarTab },
   library: { labelHr: 'Knjižnica Treninga', labelEn: 'Workout Library', shortHr: 'Knjižnica', shortEn: 'Library', code: 'LIB', icon: <Database />, component: LibraryTab },
   trainer: { labelHr: 'Trenažer · Cockpit', labelEn: 'Smart Trainer · Cockpit', shortHr: 'Trenažer', shortEn: 'Trainer', code: 'ERG', icon: <Monitor />, component: TrainerTab },
@@ -74,7 +76,7 @@ export default function App() {
       ),
     [isEn]
   );
-  const [activeTab, setActiveTab] = useState('calendar');
+  const [activeTab, setActiveTab] = useState('home');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useLocalStorage(
     'sidebarCollapsed',
@@ -828,7 +830,7 @@ export default function App() {
 
         {/* Navigation */}
         <nav className="mt-2.5 short:mt-1.5 flex-1 px-2 space-y-0.5 overflow-y-auto hide-scrollbar">
-          {['calendar', 'library', 'trainer', 'aiCoach', 'fitness', 'profile'].map(tabId => (
+          {['home', 'calendar', 'library', 'trainer', 'aiCoach', 'fitness', 'profile'].map(tabId => (
             <NavItem
               key={tabId}
               icon={TABS[tabId].icon}
@@ -994,7 +996,7 @@ export default function App() {
               )}
             </div>
 
-            {(activeTab === 'calendar' || activeTab === 'fitness') && (
+            {(activeTab === 'home' || activeTab === 'calendar' || activeTab === 'fitness') && (
               <button
                 onClick={fetchWorkouts}
                 className="flex items-center gap-1.5 bg-zinc-900 hover:bg-zinc-850 text-zinc-200 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors border border-zinc-800 hover:border-zinc-700"
@@ -1033,7 +1035,7 @@ export default function App() {
         )}
 
         {pendingRecoverySession && !showRecoveryModal && pendingRecoverySummary && (
-          <div className="px-3.5 md:px-5 py-2 text-xs font-semibold flex flex-wrap items-center justify-between gap-2 border-b bg-amber-500/12 border-amber-500/35 text-amber-200 animate-in fade-in z-30 shrink-0">
+          <div className="px-3.5 md:px-5 py-2 text-xs font-semibold flex flex-wrap items-center justify-between gap-2 border-b bg-amber-500/15 border-amber-500/35 text-amber-200 animate-in fade-in z-30 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               <RotateCcw className="w-4 h-4 text-amber-400 shrink-0" />
               <span className="truncate">
@@ -1067,6 +1069,28 @@ export default function App() {
 
         <main ref={mainContentRef} className={`flex-1 min-h-0 ${['trainer', 'calendar', 'aiCoach'].includes(activeTab) ? `overflow-hidden p-1 md:p-2 short:p-1.5 ${activeTab === 'trainer' && isTrainerFullscreen ? 'pb-1.5' : 'pb-16 md:pb-2 short:md:pb-1.5'}` : 'overflow-auto p-3 md:p-6 short:p-3 pb-20 md:pb-6 short:md:pb-3'} bg-zinc-950 bg-telemetry-grid relative flex flex-col`}>
           <div className={`relative z-10 w-full ${['trainer', 'calendar', 'aiCoach'].includes(activeTab) ? 'flex-1 flex flex-col min-h-0 h-full' : ''}`}>
+            {activeTab === 'home' && (
+              <HomeTab
+                workouts={workouts}
+                wellnessData={wellnessData}
+                profile={athleteProfile}
+                userId={currentUserId}
+                displayName={isDefaultGuestName ? '' : displayName}
+                intervalsConnected={intervalsConnected}
+                stravaConnected={Boolean(stravaConnection?.accessToken)}
+                isDesktopApp={isDesktopApp}
+                onSelectWorkout={handleLaunchWorkoutInTrainer}
+                onStartFreeRide={() => {
+                  setSelectedWorkout(null);
+                  handleTabChange('trainer');
+                }}
+                onNavigate={handleTabChange}
+                onOpenLandingGuide={() => setShowLandingOverlay(true)}
+                onOpenDesktopModal={!isDesktopApp ? () => setShowDesktopModal(true) : undefined}
+                onOpenAuthModal={() => setShowAuthModal(true)}
+              />
+            )}
+
             {activeTab === 'calendar' && (
               <CalendarTab
                 currentDate={currentDate} setCurrentDate={setCurrentDate}
@@ -1195,11 +1219,11 @@ export default function App() {
         {/* MOBILE NAVIGATION */}
         <div className={`${activeTab === 'trainer' && isTrainerFullscreen ? 'hidden' : 'md:hidden'} fixed bottom-0 left-0 right-0 bg-zinc-950/95 border-t border-zinc-800 z-40 px-2 pb-safe-bottom`}>
           <div className="flex justify-around items-center h-14">
+            <MobileTab icon={<Home />} label={TABS.home.shortLabel} active={activeTab === 'home'} onClick={() => handleTabChange('home')} />
             <MobileTab icon={<CalendarIcon />} label={TABS.calendar.shortLabel} active={activeTab === 'calendar'} onClick={() => handleTabChange('calendar')} />
             <MobileTab icon={<Monitor />} label={TABS.trainer.shortLabel} live={isTrainerPlaying} active={activeTab === 'trainer'} onClick={() => handleTabChange('trainer')} />
             <MobileTab icon={<Sparkles />} label={TABS.aiCoach.shortLabel} live={isAiCoachBusy} active={activeTab === 'aiCoach'} onClick={() => handleTabChange('aiCoach')} />
-            <MobileTab icon={<ClipboardList />} label={TABS.fitness.shortLabel} active={activeTab === 'fitness'} onClick={() => handleTabChange('fitness')} />
-            <MobileTab icon={<MoreHorizontal />} label={tr('Više', 'More')} active={['library', 'profile', 'connections'].includes(activeTab) || isMobileMenuOpen} onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} />
+            <MobileTab icon={<MoreHorizontal />} label={tr('Više', 'More')} active={['fitness', 'library', 'profile', 'connections'].includes(activeTab) || isMobileMenuOpen} onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} />
           </div>
         </div>
 
@@ -1213,7 +1237,7 @@ export default function App() {
                     {(isDefaultGuestName ? 'G' : displayName.charAt(0)).toUpperCase()}
                   </div>
                   <div>
-                    <h3 className="font-display font-bold text-lg uppercase tracking-wide text-zinc-100">{displayName}</h3>
+                    <h3 className="font-sans font-semibold text-base text-zinc-100">{displayName}</h3>
                     <div className="font-mono text-xs text-zinc-400 telemetry-num">
                       <span className="text-volt-400 font-bold">{athleteProfile.ftp}W</span> · {athleteWkg} W/kg
                       {intervalsConnected && <span className="text-emerald-400 ml-2">● ICU</span>}
@@ -1232,15 +1256,15 @@ export default function App() {
                 <div className="mb-4">
                   <button
                     onClick={() => { setIsMobileMenuOpen(false); setShowAuthModal(true); }}
-                    className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-lg bg-volt-400 hover:bg-volt-300 text-zinc-950 font-display font-bold uppercase tracking-wider text-sm transition-colors"
+                    className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-lg bg-volt-400 hover:bg-volt-300 text-zinc-950 font-semibold text-sm transition-colors"
                   >
                     <LogIn className="w-4 h-4" /> {tr('Prijavi se / Sinkroniziraj Oblak', 'Sign In / Cloud Sync')}
                   </button>
                 </div>
               )}
 
-              <div className="grid grid-cols-3 gap-2.5 mb-3">
-                {['library', 'profile', 'connections'].map(tabId => (
+              <div className="grid grid-cols-2 gap-2.5 mb-3">
+                {['fitness', 'library', 'profile', 'connections'].map(tabId => (
                   <MobileMenuGridBtn key={tabId} icon={TABS[tabId].icon} label={TABS[tabId].shortLabel} active={activeTab === tabId} onClick={() => handleTabChange(tabId)} />
                 ))}
               </div>
