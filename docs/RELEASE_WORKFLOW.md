@@ -23,10 +23,14 @@ Ovaj dokument opisuje siguran proces razvoja, testiranja i objave kako aktivni k
 
 1. **Pronađi stalni Vercel URL za granu `dev`:**
    - Na Vercel dashboardu otvori projekt `ergvibe` → **Deployments** → nađi deployment za granu `dev` → kopiraj stalni branch URL (oblik `https://ergvibe-git-dev-<tvoj-vercel-scope>.vercel.app`).
-2. **Dodaj `dev` URL u Supabase Auth (da prijava radi na `dev`):**
+2. **Dodaj `dev` URL u Supabase Auth i Intervals.icu OAuth (da prijava radi na `dev`):**
    - Supabase Dashboard → **Authentication → URL Configuration → Redirect URLs** → dodaj:
      `https://ergvibe-git-dev-<tvoj-vercel-scope>.vercel.app/**`
-3. **(Opcionalno, preporučeno za garažu) Spremi `DEV_PREVIEW_URL` na GitHubu:**
+   - Intervals.icu → **Settings → Developer Settings → ErgVibe OAuth App** → **Redirect URIs** → dodaj:
+     `https://ergvibe-git-dev-<tvoj-vercel-scope>.vercel.app/`
+3. **Provjeri Vercel Environment Variables za `Preview`:**
+   - Vercel → **Settings → Environment Variables**: sve server/frontend varijable (`SUPABASE_SERVICE_ROLE_KEY`, `INTERVALS_AUTH_SECRET`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `GEMINI_API_KEY`, `STRAVA_*`) trebaju biti uključene za **Preview** (tj. *All Environments*).
+4. **(Opcionalno, preporučeno za garažu) Spremi `DEV_PREVIEW_URL` na GitHubu:**
    - GitHub Repo → **Settings → Secrets and variables → Actions → Variables → New repository variable**
    - Name: `DEV_PREVIEW_URL`
    - Value: `https://ergvibe-git-dev-<tvoj-vercel-scope>.vercel.app`
