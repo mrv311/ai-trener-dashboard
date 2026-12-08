@@ -148,28 +148,33 @@ function saveKnownBleDevices(map) {
 export function rememberKnownBleDevice(role, device, fallbackName = '', extra = {}) {
   if (!VALID_ROLES.has(role) || !device) return getKnownBleDevices();
   const id = typeof device.id === 'string' ? device.id : '';
-  const name =
-    typeof device.name === 'string' && device.name.trim()
-      ? device.name.trim()
-      : String(fallbackName || '').trim();
+  const deviceName = typeof device.name === 'string' ? device.name.trim() : '';
   const explicitAddr =
     typeof extra?.desktopAddress === 'string' && extra.desktopAddress.trim()
       ? extra.desktopAddress.trim()
       : '';
 
-  if (!id && !name && !explicitAddr) return getKnownBleDevices();
-
   const current = getKnownBleDevices();
   const prev = current[role];
+  const sameDevice = Boolean(
+    prev && (
+      (explicitAddr && prev.desktopAddress && prev.desktopAddress.toLowerCase() === explicitAddr.toLowerCase()) ||
+      (id && prev.id && prev.id === id) ||
+      (deviceName && prev.name && prev.name.trim().toLowerCase() === deviceName.toLowerCase())
+    )
+  );
+  const preservedName = !deviceName && prev?.name ? prev.name.trim() : '';
+  const name = deviceName || preservedName || String(fallbackName || '').trim();
+
+  if (!id && !name && !explicitAddr) return getKnownBleDevices();
+
   const preservedAddr =
-    !explicitAddr &&
-    prev?.desktopAddress &&
-    ((id && prev.id === id) || (name && prev.name && prev.name.trim().toLowerCase() === name.toLowerCase()))
+    !explicitAddr && prev?.desktopAddress && sameDevice
       ? prev.desktopAddress
       : '';
 
   current[role] = {
-    id,
+    id: id || (sameDevice ? prev?.id || '' : ''),
     name,
     desktopAddress: explicitAddr || preservedAddr,
     updatedAt: Date.now(),
@@ -443,12 +448,16 @@ export function startBleAutoConnectSession({
         emitStatus();
 
         try {
-          await attachRoleDevice(role, device, { desktopAddress: match?.deviceId || matchedTarget.address || '' });
+          await attachRoleDevice(role, device, {
+            desktopAddress: match?.deviceId || matchedTarget.address || '',
+            knownName: matchedTarget.name || '',
+          });
           if (!state.connectedRoles.includes(role)) {
             state.connectedRoles.push(role);
           }
           if (typeof onLog === 'function') {
-            onLog('ok', role, `Desktop Auto-BLE spojen: ${device.name || role}`);
+            const connectedLabel = (device.name && device.name.trim()) || matchedTarget.name || role;
+            onLog('ok', role, `Desktop Auto-BLE spojen: ${connectedLabel}`);
           }
         } catch (err) {
           if (!state.failedRoles.includes(role)) {

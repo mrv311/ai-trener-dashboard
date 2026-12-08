@@ -119,41 +119,59 @@ const playShiftSound = (direction = 'up') => {
   }
 };
 
-// --- POWER MATCH PID KONTROLER ---
+// --- POWER MATCH PID KONTROLER (Prigušen za koračne trenažere poput Elite Direto XR) ---
+const ERG_STANDBY_WATTS = 50;      // Otpuštena kočnica dok stojiš na 0 RPM ili je trening pauziran
+const ERG_SOFT_START_MS = 3200;    // 3.2s glatki uspon otpora pri pokretanju/nastavku pedaliranja
+const PID_SETTLE_DELAY_MS = 4000;  // 4s smirivanja trenažera nakon starta ili promjene intervala prije PID korekcije
+
 class PowerMatchPID {
   constructor() {
-    this.kP = 0.5;   // Proporcionalni faktor
-    this.kI = 0.1;  // Integralni faktor (sprječava trajnu grešku)
-    this.kD = 0.0;   // Derivativni faktor (prigušuje oscilacije)
+    this.kP = 0.30;         // Blagi proporcionalni faktor bez naglog skoka
+    this.kI = 0.12;         // Integralni faktor za uklanjanje trajnog offseta pedale vs trenažer
+    this.kD = 0.0;
     this.integral = 0;
     this.prevError = 0;
+    this.lastCorrection = 0;
     this.lastTime = null;
-    this.maxIntegral = 30; // Anti-windup
+    this.maxIntegral = 250; // max kI * integral = ±30W trajne korekcije
+    this.maxStep = 10;      // Slew-rate limit: najviše ±10W promjene korekcije po ciklusu (2s)
+    this.deadband = 2;      // ±2W mirna zona sprječava stalno "lovljenje" koračnog motora
   }
 
   reset() {
     this.integral = 0;
     this.prevError = 0;
+    this.lastCorrection = 0;
     this.lastTime = null;
   }
 
-  compute(targetPower, measuredPower) {
+  compute(targetPower, measuredPower, cadence = 85) {
     const now = Date.now();
-    const dt = this.lastTime ? Math.min((now - this.lastTime) / 1000, 2.0) : 1.0;
+    const dt = this.lastTime ? Math.min((now - this.lastTime) / 1000, 2.5) : 1.0;
     this.lastTime = now;
 
-    const error = targetPower - measuredPower;
+    const rawError = targetPower - measuredPower;
+    const error = Math.abs(rawError) <= this.deadband ? 0 : rawError;
 
-    this.integral = Math.max(-this.maxIntegral, Math.min(this.maxIntegral, this.integral + error * dt));
+    // Anti-spiral: ako kadenca pada (< 55 rpm), ne gomilaj pozitivan integral i ne pojačavaj kočnicu
+    if (error > 0 && cadence > 0 && cadence < 55) {
+      this.integral = Math.min(this.integral, 0);
+    } else {
+      this.integral = Math.max(-this.maxIntegral, Math.min(this.maxIntegral, this.integral + error * dt));
+    }
 
     const derivative = dt > 0 ? (error - this.prevError) / dt : 0;
     this.prevError = error;
 
-    // Sigurnosni limit korekcije (±45W) sprječava divljanje otpora kod naglog pada kadence ili jednostranog PM-a
     const rawCorrection = this.kP * error + this.kI * this.integral + this.kD * derivative;
-    const clampedCorrection = Math.max(-45, Math.min(45, rawCorrection));
+    const maxPositive = cadence > 0 && cadence < 55 ? 0 : 35;
+    const targetCorrection = Math.max(-40, Math.min(maxPositive, rawCorrection));
 
-    return Math.round(targetPower + clampedCorrection);
+    // Ograniči korak promjene (slew-rate) kako Direto nikad ne bi dobio nagli udar snage
+    const delta = Math.max(-this.maxStep, Math.min(this.maxStep, targetCorrection - this.lastCorrection));
+    this.lastCorrection = Math.max(-40, Math.min(maxPositive, this.lastCorrection + delta));
+
+    return Math.round(targetPower + this.lastCorrection);
   }
 }
 
@@ -558,12 +576,21 @@ export default function TrainerTab({
   const pmReconnectingRef = useRef(false);
   const pmDisconnectCleanupRef = useRef(null);
   const pmCharCleanupRef = useRef(null);
+  const trainerDisconnectCleanupRef = useRef(null);
+  const trainerCharCleanupsRef = useRef([]);
+  const ftmsPendingRespRef = useRef(null);
+  const ftmsLastWriteWarnAtRef = useRef(0);
   const ftmsWriteQueueRef = useRef(Promise.resolve());
   const ftmsResRangeRef = useRef({ rawMin: 0, rawMax: 100, rawInc: 1, hasRangeChar: false });
   const ftmsResFormatRef = useRef('uint8'); // 'uint8' | 'sint16'
   const resFormatFlippedRef = useRef(false);
   const dispatchResTargetRef = useRef(null);
   const dispatchErgTargetRef = useRef(null);
+  const ergRampRef = useRef({ active: false, startAt: 0, startWatts: ERG_STANDBY_WATTS, durationMs: ERG_SOFT_START_MS });
+  const ergActiveSinceRef = useRef(0);
+  const ergTargetChangedAtRef = useRef(0);
+  const ergWasActiveRef = useRef(false);
+  const ergLastSentRef = useRef({ watts: null, at: 0 });
   const displayRollingRef = useRef([]);
   const pmLiveBufferRef = useRef([]);
   const halfPowerCounterRef = useRef(0);
@@ -637,6 +664,24 @@ export default function TrainerTab({
     }
   }, [isPlaying, sessionStartTime]);
 
+  const cleanupTrainerListeners = useCallback((includeDisconnect = true) => {
+    if (Array.isArray(trainerCharCleanupsRef.current) && trainerCharCleanupsRef.current.length > 0) {
+      trainerCharCleanupsRef.current.forEach((fn) => {
+        try { fn(); } catch { /* ignore */ }
+      });
+      trainerCharCleanupsRef.current = [];
+    }
+    if (includeDisconnect && trainerDisconnectCleanupRef.current) {
+      try { trainerDisconnectCleanupRef.current(); } catch { /* ignore */ }
+      trainerDisconnectCleanupRef.current = null;
+    }
+    if (ftmsPendingRespRef.current) {
+      try { ftmsPendingRespRef.current.resolve(null); } catch { /* ignore */ }
+      ftmsPendingRespRef.current = null;
+    }
+    ergLastSentRef.current = { watts: null, at: 0 };
+  }, []);
+
   // --- Centralizirana funkcija za odspajanje svih BLE senzora ---
   const disconnectAllSensors = useCallback(() => {
     try {
@@ -648,12 +693,15 @@ export default function TrainerTab({
     setIsHrConnected(false);
     setCurrentHR(0);
 
+    cleanupTrainerListeners(true);
     try {
       if (trainerDeviceRef.current && trainerDeviceRef.current.gatt?.connected) {
         trainerDeviceRef.current.gatt.disconnect();
       }
     } catch (e) { console.warn('Trainer disconnect error:', e); }
     trainerDeviceRef.current = null;
+    ergWasActiveRef.current = false;
+    ergRampRef.current = { active: false, startAt: 0, startWatts: ERG_STANDBY_WATTS, durationMs: ERG_SOFT_START_MS };
     setIsPowerConnected(false);
     setTrainerDeviceName('');
     setCurrentPower(0);
@@ -1591,6 +1639,12 @@ export default function TrainerTab({
       })
       .catch((err) => {
         console.warn('[FTMS] GATT write upozorenje:', err);
+        const now = Date.now();
+        if (now - ftmsLastWriteWarnAtRef.current > 3500) {
+          ftmsLastWriteWarnAtRef.current = now;
+          const opHex = bytes.length > 0 ? `0x${bytes[0].toString(16).padStart(2, '0')}` : '??';
+          logBleEvent('warn', 'TRAINER', coreTr(`FTMS GATT upis (${opHex}) neuspješan`, `FTMS GATT write (${opHex}) failed`), err);
+        }
         return false;
       });
     ftmsWriteQueueRef.current = nextOp;
@@ -1691,15 +1745,26 @@ export default function TrainerTab({
     });
   };
 
-  const setupTrainerDevice = async (device) => {
-    const devLabel = device?.name || coreTr('Trenažer', 'Trainer');
+  const setupTrainerDevice = async (device, maxAttempts = 3) => {
+    const savedName = getKnownBleDevices().trainer?.name;
+    const devLabel = (device?.name && device.name.trim()) || savedName || coreTr('Trenažer', 'Trainer');
+    cleanupTrainerListeners(true);
     trainerDeviceRef.current = device;
     setTrainerDeviceName(devLabel);
     setFtmsStatus('connecting');
     crankDataRef.current = { revs: -1, time: -1 };
+    ergWasActiveRef.current = false;
+    ergRampRef.current = { active: false, startAt: 0, startWatts: ERG_STANDBY_WATTS, durationMs: ERG_SOFT_START_MS };
 
-    device.addEventListener('gattserverdisconnected', () => {
+    let isSettingUp = true;
+
+    const onTrainerDisconnected = () => {
+      if (isSettingUp) return;
       if (trainerDeviceRef.current === device) {
+        cleanupTrainerListeners(false);
+        ergWasActiveRef.current = false;
+        ergRampRef.current = { active: false, startAt: 0, startWatts: ERG_STANDBY_WATTS, durationMs: ERG_SOFT_START_MS };
+        pidController.reset();
         setIsPowerConnected(false);
         setCurrentPower(0);
         setFtmsControlChar(null);
@@ -1707,139 +1772,283 @@ export default function TrainerTab({
         if (!isPmConnectedRef.current) setCurrentCadence(0);
         logBleEvent('warn', 'TRAINER', coreTr('Trenažer odspojen (gattserverdisconnected)', 'Trainer disconnected (gattserverdisconnected)'), devLabel);
       }
-    });
+    };
+    device.addEventListener('gattserverdisconnected', onTrainerDisconnected);
+    trainerDisconnectCleanupRef.current = () => {
+      try { device.removeEventListener('gattserverdisconnected', onTrainerDisconnected); } catch { /* ignore */ }
+    };
 
-    logBleEvent('info', 'TRAINER', coreTr('GATT spajanje na trenažer', 'GATT connecting to trainer'), devLabel);
-    const server = await device.gatt.connect();
-    let hasCpsPower = false;
-    let hasCpsCadence = false;
-
-    // 1. Pokušaj spojiti Cycling Power Service (0x1818) za čitanje snage trenažera
-    try {
-      const powerService = await server.getPrimaryService('cycling_power');
-      const powerChar = await powerService.getCharacteristic('cycling_power_measurement');
-      await powerChar.startNotifications();
-      hasCpsPower = true;
-
-      powerChar.addEventListener('characteristicvaluechanged', (e) => {
-        const view = e.target.value;
-        if (view && view.byteLength >= 2 && (view.getUint16(0, true) & 0x20) !== 0) {
-          hasCpsCadence = true;
-        }
-        parseCyclingPowerData(
-          view,
-          crankDataRef,
-          setCurrentPower,
-          // Ako je spojen vanjski PowerMeter (npr. Assioma), kadencu čitamo isključivo s pedala!
-          (rpm) => {
-            if (!isPmConnectedRef.current) setCurrentCadence(rpm);
-          }
-        );
-      });
-    } catch (cpsErr) {
-      console.info('[Trainer] Cycling Power servis nije dostupan, koristim FTMS Indoor Bike Data:', cpsErr);
-    }
-
-    // 2. Spoji FTMS servis (0x1826) STROGO SEKVENCIJALNO bez GATT kolizija:
-    //    Indoor Bike Data (0x2AD2) -> Control Point (0x2AD9) -> Request Control (0x00) -> Start/Resume (0x07)
-    try {
-      const ftmsService = await server.getPrimaryService(FTMS_SERVICE_UUID);
-
-      try {
-        const ibdChar = await ftmsService.getCharacteristic(FTMS_INDOOR_BIKE_DATA_UUID);
-        await ibdChar.startNotifications();
-        ibdChar.addEventListener('characteristicvaluechanged', (e) => {
-          parseIndoorBikeData(e.target.value, !hasCpsPower, !hasCpsCadence);
-        });
-      } catch (ibdErr) {
-        console.info('[FTMS] Indoor Bike Data nije dostupan:', ibdErr);
-      }
-
-      // Očitaj stvarni hardverski raspon kočnice (0x2AD6 Supported Resistance Level Range) za precizne virtualne brzine
-      ftmsResRangeRef.current = { rawMin: 0, rawMax: 100, rawInc: 1, hasRangeChar: false };
-      ftmsResFormatRef.current = 'uint8';
-      resFormatFlippedRef.current = false;
-      try {
-        const rangeChar = await ftmsService.getCharacteristic(FTMS_SUPPORTED_RESISTANCE_RANGE_UUID);
-        const rangeVal = await rangeChar.readValue();
-        if (rangeVal && rangeVal.byteLength >= 6) {
-          const rawMin = rangeVal.getInt16(0, true);
-          const rawMax = rangeVal.getInt16(2, true);
-          const rawInc = rangeVal.getUint16(4, true) || 1;
-          if (rawMax > rawMin) {
-            ftmsResRangeRef.current = { rawMin, rawMax, rawInc, hasRangeChar: true };
-            ftmsResFormatRef.current = rawMax > 255 ? 'sint16' : 'uint8';
-            console.log('[FTMS] Podržani raspon otpora (0x2AD6):', {
-              rawMin,
-              rawMax,
-              rawInc,
-              initialFormat: ftmsResFormatRef.current
-            });
-          }
-        }
-      } catch (rangeErr) {
-        console.info('[FTMS] 0x2AD6 Supported Resistance Range nije dostupan (koristim 0-100):', rangeErr);
-      }
-
-      const controlPoint = await ftmsService.getCharacteristic(FTMS_CONTROL_POINT_UUID);
-      await controlPoint.startNotifications();
-
-      controlPoint.addEventListener('characteristicvaluechanged', (e) => {
-        const v = e.target.value;
-        if (v && v.byteLength >= 3 && v.getUint8(0) === 0x80) {
-          const reqOp = v.getUint8(1);
-          const result = v.getUint8(2);
-          // 0x04 = Control Not Permitted -> trenažer je izgubio kontrolnu sesiju, automatski preuzmi natrag!
-          if (result === 0x04 && reqOp !== 0x00) {
-            console.warn('[FTMS] Trenažer traži ponovno preuzimanje kontrole (0x04). Šaljem 0x00 -> 0x07...');
-            enqueueFtmsWrite(controlPoint, new Uint8Array([0x00]));
-            enqueueFtmsWrite(controlPoint, new Uint8Array([0x07]));
-            setTimeout(() => {
-              if (dispatchErgTargetRef.current) dispatchErgTargetRef.current(false);
-              if (dispatchResTargetRef.current) dispatchResTargetRef.current();
-            }, 250);
-          } else if (reqOp === 0x04 && result === 0x03) {
-            // Invalid Parameter za Set Target Resistance (razlika uint8 vs sint16 među FTMS firmwareima)
-            if (!resFormatFlippedRef.current) {
-              resFormatFlippedRef.current = true;
-              ftmsResFormatRef.current = ftmsResFormatRef.current === 'uint8' ? 'sint16' : 'uint8';
-              console.warn(`[FTMS] 0x04 otpor vratio 0x03; prebacujem format na ${ftmsResFormatRef.current} i ponavljam...`);
-              if (dispatchResTargetRef.current) dispatchResTargetRef.current();
-            } else {
-              console.warn('[FTMS] 0x04 odbijen u oba formata; automatski prebacujem na 0x11 SIM nagib.');
-              setResPhysicsMode('SIM');
+    const sendFtmsHandshakeOp = async (controlPoint, opCode, opLabel) => {
+      for (let opTry = 1; opTry <= 2; opTry += 1) {
+        let waiterTimer = null;
+        const respPromise = new Promise((resolve) => {
+          ftmsPendingRespRef.current = { opCode, resolve };
+          waiterTimer = setTimeout(() => {
+            if (ftmsPendingRespRef.current?.opCode === opCode) {
+              ftmsPendingRespRef.current = null;
             }
-          } else if (reqOp === 0x04 && result === 0x02) {
-            console.warn('[FTMS] 0x04 nije podržan na ovom trenažeru; automatski prebacujem na 0x11 SIM nagib.');
-            setResPhysicsMode('SIM');
-          }
+            resolve(null);
+          }, 900);
+        });
+
+        const wrote = await enqueueFtmsWrite(controlPoint, new Uint8Array([opCode]));
+        if (!wrote) {
+          if (waiterTimer) clearTimeout(waiterTimer);
+          if (ftmsPendingRespRef.current?.opCode === opCode) ftmsPendingRespRef.current = null;
+          await sleepMs(220);
+          continue;
         }
-      });
 
-      // Prvo zatraži kontrolu (0x00) i pokreni FTMS sesiju (0x07) PRIJE postavljanja React statea!
-      await enqueueFtmsWrite(controlPoint, new Uint8Array([0x00]));
-      await sleepMs(150);
-      await enqueueFtmsWrite(controlPoint, new Uint8Array([0x07]));
-      await sleepMs(150);
+        const respCode = await respPromise;
+        if (waiterTimer) clearTimeout(waiterTimer);
 
-      setIsPowerConnected(true);
-      setFtmsStatus('ready');
-      setFtmsControlChar(controlPoint);
-      logBleEvent('ok', 'TRAINER', coreTr('FTMS kontrola (0x00) i Start (0x07) uspješno preuzeti', 'FTMS control (0x00) & Start (0x07) acquired'), devLabel);
-    } catch (ftmsErr) {
-      logBleEvent('warn', 'TRAINER', coreTr('FTMS kontrola otpora nije dostupna', 'FTMS resistance control unavailable'), ftmsErr);
-      if (hasCpsPower) {
-        setIsPowerConnected(true);
-        setFtmsStatus('unsupported');
-      } else {
-        setFtmsStatus('error');
-        throw new Error(coreTr('Odabrani uređaj ne podržava ni FTMS ni Cycling Power.', 'Selected device supports neither FTMS nor Cycling Power.'));
+        // 0x01 = Success, null = neki trenažeri ne šalju 0x80 indikaciju ali prihvate writeValueWithResponse
+        if (respCode === 0x01 || respCode === null) {
+          return { ok: true, respCode };
+        }
+        logBleEvent(
+          'warn',
+          'TRAINER',
+          coreTr(
+            `FTMS ${opLabel} vratio kod 0x${respCode.toString(16).padStart(2, '0')} (pokušaj ${opTry}/2)`,
+            `FTMS ${opLabel} returned code 0x${respCode.toString(16).padStart(2, '0')} (attempt ${opTry}/2)`
+          ),
+          devLabel
+        );
+        await sleepMs(250);
+      }
+      return { ok: false, respCode: null };
+    };
+
+    let lastError = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      cleanupTrainerListeners(false);
+      let hasCpsPower = false;
+      let hasCpsCadence = false;
+
+      try {
+        logBleEvent(
+          'info',
+          'TRAINER',
+          coreTr(`GATT spajanje na trenažer (${attempt}/${maxAttempts})`, `GATT connecting to trainer (${attempt}/${maxAttempts})`),
+          devLabel
+        );
+
+        if (attempt > 1) {
+          try {
+            if (device.gatt?.connected) device.gatt.disconnect();
+          } catch { /* ignore */ }
+          await sleepMs(450 * attempt);
+        }
+
+        const server = await device.gatt.connect();
+        await sleepMs(120);
+
+        if (!device.gatt?.connected) {
+          throw new Error('GATT server disconnected right after connect');
+        }
+
+        // 1. Pokušaj spojiti Cycling Power Service (0x1818) za čitanje snage trenažera
+        try {
+          const powerService = await server.getPrimaryService('cycling_power');
+          const powerChar = await powerService.getCharacteristic('cycling_power_measurement');
+          await powerChar.startNotifications();
+          hasCpsPower = true;
+
+          const onCpsValueChanged = (e) => {
+            const view = e.target.value;
+            if (view && view.byteLength >= 2 && (view.getUint16(0, true) & 0x20) !== 0) {
+              hasCpsCadence = true;
+            }
+            parseCyclingPowerData(
+              view,
+              crankDataRef,
+              setCurrentPower,
+              // Ako je spojen vanjski PowerMeter (npr. Assioma), kadencu čitamo isključivo s pedala!
+              (rpm) => {
+                if (!isPmConnectedRef.current) setCurrentCadence(rpm);
+              }
+            );
+          };
+          powerChar.addEventListener('characteristicvaluechanged', onCpsValueChanged);
+          trainerCharCleanupsRef.current.push(() => {
+            try { powerChar.removeEventListener('characteristicvaluechanged', onCpsValueChanged); } catch { /* ignore */ }
+          });
+        } catch (cpsErr) {
+          if (!device.gatt?.connected) throw cpsErr;
+          console.info('[Trainer] Cycling Power servis nije dostupan, koristim FTMS Indoor Bike Data:', cpsErr);
+        }
+
+        // 2. Spoji FTMS servis (0x1826) STROGO SEKVENCIJALNO bez GATT kolizija:
+        //    Indoor Bike Data (0x2AD2) -> Control Point (0x2AD9) -> Request Control (0x00) -> Start/Resume (0x07)
+        try {
+          const ftmsService = await server.getPrimaryService(FTMS_SERVICE_UUID);
+
+          try {
+            const ibdChar = await ftmsService.getCharacteristic(FTMS_INDOOR_BIKE_DATA_UUID);
+            await ibdChar.startNotifications();
+            const onIbdValueChanged = (e) => {
+              parseIndoorBikeData(e.target.value, !hasCpsPower, !hasCpsCadence);
+            };
+            ibdChar.addEventListener('characteristicvaluechanged', onIbdValueChanged);
+            trainerCharCleanupsRef.current.push(() => {
+              try { ibdChar.removeEventListener('characteristicvaluechanged', onIbdValueChanged); } catch { /* ignore */ }
+            });
+          } catch (ibdErr) {
+            if (!device.gatt?.connected) throw ibdErr;
+            console.info('[FTMS] Indoor Bike Data nije dostupan:', ibdErr);
+          }
+
+          // Očitaj stvarni hardverski raspon kočnice (0x2AD6 Supported Resistance Level Range) za precizne virtualne brzine
+          ftmsResRangeRef.current = { rawMin: 0, rawMax: 100, rawInc: 1, hasRangeChar: false };
+          ftmsResFormatRef.current = 'uint8';
+          resFormatFlippedRef.current = false;
+          try {
+            const rangeChar = await ftmsService.getCharacteristic(FTMS_SUPPORTED_RESISTANCE_RANGE_UUID);
+            const rangeVal = await rangeChar.readValue();
+            if (rangeVal && rangeVal.byteLength >= 6) {
+              const rawMin = rangeVal.getInt16(0, true);
+              const rawMax = rangeVal.getInt16(2, true);
+              const rawInc = rangeVal.getUint16(4, true) || 1;
+              if (rawMax > rawMin) {
+                ftmsResRangeRef.current = { rawMin, rawMax, rawInc, hasRangeChar: true };
+                ftmsResFormatRef.current = rawMax > 255 ? 'sint16' : 'uint8';
+                console.log('[FTMS] Podržani raspon otpora (0x2AD6):', {
+                  rawMin,
+                  rawMax,
+                  rawInc,
+                  initialFormat: ftmsResFormatRef.current
+                });
+              }
+            }
+          } catch (rangeErr) {
+            if (!device.gatt?.connected) throw rangeErr;
+            console.info('[FTMS] 0x2AD6 Supported Resistance Range nije dostupan (koristim 0-100):', rangeErr);
+          }
+
+          const controlPoint = await ftmsService.getCharacteristic(FTMS_CONTROL_POINT_UUID);
+          await controlPoint.startNotifications();
+
+          const onControlPointIndication = (e) => {
+            const v = e.target.value;
+            if (v && v.byteLength >= 3 && v.getUint8(0) === 0x80) {
+              const reqOp = v.getUint8(1);
+              const result = v.getUint8(2);
+
+              if (ftmsPendingRespRef.current && ftmsPendingRespRef.current.opCode === reqOp) {
+                const pending = ftmsPendingRespRef.current;
+                ftmsPendingRespRef.current = null;
+                pending.resolve(result);
+              }
+
+              // 0x04 = Control Not Permitted -> trenažer je izgubio kontrolnu sesiju, automatski preuzmi natrag!
+              if (result === 0x04 && reqOp !== 0x00) {
+                logBleEvent(
+                  'warn',
+                  'TRAINER',
+                  coreTr(
+                    `FTMS odbio naredbu 0x${reqOp.toString(16).padStart(2, '0')} (Control Not Permitted 0x04) — ponovno preuzimam kontrolu`,
+                    `FTMS rejected 0x${reqOp.toString(16).padStart(2, '0')} (Control Not Permitted 0x04) — re-acquiring control`
+                  ),
+                  devLabel
+                );
+                enqueueFtmsWrite(controlPoint, new Uint8Array([0x00]));
+                enqueueFtmsWrite(controlPoint, new Uint8Array([0x07]));
+                setTimeout(() => {
+                  if (dispatchErgTargetRef.current) dispatchErgTargetRef.current(false, true);
+                  if (dispatchResTargetRef.current) dispatchResTargetRef.current();
+                }, 280);
+              } else if (reqOp === 0x04 && result === 0x03) {
+                // Invalid Parameter za Set Target Resistance (razlika uint8 vs sint16 među FTMS firmwareima)
+                if (!resFormatFlippedRef.current) {
+                  resFormatFlippedRef.current = true;
+                  ftmsResFormatRef.current = ftmsResFormatRef.current === 'uint8' ? 'sint16' : 'uint8';
+                  console.warn(`[FTMS] 0x04 otpor vratio 0x03; prebacujem format na ${ftmsResFormatRef.current} i ponavljam...`);
+                  if (dispatchResTargetRef.current) dispatchResTargetRef.current();
+                } else {
+                  console.warn('[FTMS] 0x04 odbijen u oba formata; automatski prebacujem na 0x11 SIM nagib.');
+                  setResPhysicsMode('SIM');
+                }
+              } else if (reqOp === 0x04 && result === 0x02) {
+                console.warn('[FTMS] 0x04 nije podržan na ovom trenažeru; automatski prebacujem na 0x11 SIM nagib.');
+                setResPhysicsMode('SIM');
+              } else if (result !== 0x01 && reqOp !== 0x00 && reqOp !== 0x07) {
+                logBleEvent(
+                  'warn',
+                  'TRAINER',
+                  coreTr(
+                    `FTMS odgovor za 0x${reqOp.toString(16).padStart(2, '0')}: kod 0x${result.toString(16).padStart(2, '0')}`,
+                    `FTMS response for 0x${reqOp.toString(16).padStart(2, '0')}: code 0x${result.toString(16).padStart(2, '0')}`
+                  ),
+                  devLabel
+                );
+              }
+            }
+          };
+          controlPoint.addEventListener('characteristicvaluechanged', onControlPointIndication);
+          trainerCharCleanupsRef.current.push(() => {
+            try { controlPoint.removeEventListener('characteristicvaluechanged', onControlPointIndication); } catch { /* ignore */ }
+          });
+
+          // Prvo zatraži kontrolu (0x00) i pokreni FTMS sesiju (0x07) uz provjeru odgovora PRIJE postavljanja React statea!
+          const ctrlRes = await sendFtmsHandshakeOp(controlPoint, 0x00, 'Request Control (0x00)');
+          if (!ctrlRes.ok) {
+            throw new Error('FTMS Request Control (0x00) failed');
+          }
+          await sleepMs(120);
+          const startRes = await sendFtmsHandshakeOp(controlPoint, 0x07, 'Start/Resume (0x07)');
+          await sleepMs(120);
+
+          isSettingUp = false;
+          setIsPowerConnected(true);
+          setFtmsStatus('ready');
+          setFtmsControlChar(controlPoint);
+          logBleEvent(
+            'ok',
+            'TRAINER',
+            coreTr(
+              `FTMS kontrola (0x00) i Start (0x07) potvrđeni${startRes.ok ? '' : ' (0x07 bez potvrde)'}`,
+              `FTMS control (0x00) & Start (0x07) verified${startRes.ok ? '' : ' (0x07 unconfirmed)'}`
+            ),
+            devLabel
+          );
+          return true;
+        } catch (ftmsErr) {
+          // Ako je pukla GATT veza usred spajanja, ponovi spajanje u vanjskoj petlji umjesto lažnog "unsupported"!
+          if (!device.gatt?.connected || attempt < maxAttempts) {
+            throw ftmsErr;
+          }
+          logBleEvent('warn', 'TRAINER', coreTr('FTMS kontrola otpora nije dostupna', 'FTMS resistance control unavailable'), ftmsErr);
+          if (hasCpsPower) {
+            isSettingUp = false;
+            setIsPowerConnected(true);
+            setFtmsStatus('unsupported');
+            return true;
+          }
+          setFtmsStatus('error');
+          throw new Error(coreTr('Odabrani uređaj ne podržava ni FTMS ni Cycling Power.', 'Selected device supports neither FTMS nor Cycling Power.'));
+        }
+      } catch (err) {
+        lastError = err;
+        logBleEvent(
+          'warn',
+          'TRAINER',
+          coreTr(`GATT pokušaj trenažera ${attempt}/${maxAttempts} neuspješan`, `Trainer GATT attempt ${attempt}/${maxAttempts} failed`),
+          err
+        );
       }
     }
+
+    isSettingUp = false;
+    cleanupTrainerListeners(true);
+    trainerDeviceRef.current = null;
+    setFtmsStatus('error');
+    throw lastError || new Error(coreTr('GATT spajanje na trenažer nije uspjelo.', 'GATT connection to trainer failed.'));
   };
 
   const connectPmGattAndSubscribe = async (device, maxAttempts = 3) => {
-    const devLabel = device?.name || device?.id || 'PowerMeter';
+    const savedPmName = getKnownBleDevices().pm?.name;
+    const devLabel = (device?.name && device.name.trim()) || savedPmName || device?.id || 'PowerMeter';
     let lastError = null;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -1948,7 +2157,8 @@ export default function TrainerTab({
   };
 
   const setupPmDevice = async (device) => {
-    const devLabel = device?.name || 'PowerMeter';
+    const savedPmName = getKnownBleDevices().pm?.name;
+    const devLabel = (device?.name && device.name.trim()) || savedPmName || 'PowerMeter';
     pmIntentionalDisconnectRef.current = false;
     pmReconnectingRef.current = false;
 
@@ -2157,10 +2367,20 @@ export default function TrainerTab({
   const connectTrainer = () => {
     if (isPowerConnected) {
       manualDisconnectedRolesRef.current.add('trainer');
+      cleanupTrainerListeners(true);
       if (trainerDeviceRef.current && trainerDeviceRef.current.gatt?.connected) {
         trainerDeviceRef.current.gatt.disconnect();
       }
+      logBleEvent(
+        'info',
+        'TRAINER',
+        coreTr('Korisnik ručno odspojio trenažer', 'User manually disconnected trainer'),
+        trainerDeviceName || coreTr('Trenažer', 'Trainer')
+      );
       sessionSensorsRef.current.trainer = null;
+      ergWasActiveRef.current = false;
+      ergRampRef.current = { active: false, startAt: 0, startWatts: ERG_STANDBY_WATTS, durationMs: ERG_SOFT_START_MS };
+      pidController.reset();
       setIsPowerConnected(false);
       setTrainerDeviceName('');
       setCurrentPower(0);
@@ -2283,7 +2503,17 @@ export default function TrainerTab({
     connectPowerMeterDirect(false);
   };
 
-  const ergParamsRef = useRef({
+  const activeLivePower = Math.max(
+    isPmConnected ? effectivePmPower : 0,
+    isPowerConnected ? currentPower : 0
+  );
+  // ERG se aktivira tek dok trening teče i vozač stvarno okreće pedale — na 0 RPM ili u pauzi kočnica ostaje otvorena (50W Standby)!
+  const isErgPedalingActive = Boolean(
+    isPlaying && (currentCadence >= 35 || activeLivePower >= 45)
+  );
+
+  const ergParamsRef = useRef({});
+  ergParamsRef.current = {
     activeTargetPower,
     controlMode,
     ftmsControlChar,
@@ -2292,24 +2522,13 @@ export default function TrainerTab({
     pmDoublePower,
     halfPowerDetected,
     currentCadence,
+    isPlaying,
+    activeLivePower,
+    isErgPedalingActive,
     ftp: profile?.ftp || 250
-  });
+  };
 
-  useEffect(() => {
-    ergParamsRef.current = {
-      activeTargetPower,
-      controlMode,
-      ftmsControlChar,
-      powerMatchEnabled,
-      isPmConnected,
-      pmDoublePower,
-      halfPowerDetected,
-      currentCadence,
-      ftp: profile?.ftp || 250
-    };
-  }, [activeTargetPower, controlMode, ftmsControlChar, powerMatchEnabled, isPmConnected, pmDoublePower, halfPowerDetected, currentCadence, profile?.ftp]);
-
-  const dispatchErgTarget = useCallback((resetPid = false) => {
+  const dispatchErgTarget = useCallback((resetPid = false, force = false) => {
     const p = ergParamsRef.current;
     if (!p.ftmsControlChar || p.controlMode !== 'ERG') return;
 
@@ -2317,23 +2536,62 @@ export default function TrainerTab({
       pidController.reset();
     }
 
-    let commandPower = p.activeTargetPower;
-    const isHalfPowerBlocked = p.halfPowerDetected && !p.pmDoublePower;
+    const now = Date.now();
+    const safeTarget = Math.max(30, Math.round(p.activeTargetPower || 100));
+    const maxTrainerW = Math.max(safeTarget + 35, Math.round((p.ftp || 250) * 1.5));
+    const standbyWatts = Math.max(30, Math.min(safeTarget, ERG_STANDBY_WATTS));
 
-    if (p.powerMatchEnabled && p.isPmConnected && !isHalfPowerBlocked) {
-      const rawBuf = pmLiveBufferRef.current;
-      const mult = p.pmDoublePower ? 2 : 1;
-      const scaledAvg = rawBuf.length > 0
-        ? Math.round((rawBuf.reduce((a, b) => a + b, 0) / rawBuf.length) * mult)
-        : 0;
+    let commandPower = safeTarget;
 
-      // Korigiraj otpor samo dok vozač aktivno okreće pedale (>=45 rpm i >=35 W) kako kratko usporavanje ne bi zabilo otpor
-      if (scaledAvg >= 35 && p.currentCadence >= 45) {
-        commandPower = pidController.compute(p.activeTargetPower, scaledAvg);
+    if (!p.isErgPedalingActive) {
+      // Standby / Anti-Spiral: otpuštena kočnica (50W) dok je trening na pauzi ili dok pedale stoje
+      pidController.reset();
+      ergRampRef.current.active = false;
+      commandPower = standbyWatts;
+    } else {
+      const ramp = ergRampRef.current;
+      if (ramp.active) {
+        const elapsed = Math.max(0, now - ramp.startAt);
+        const frac = ramp.durationMs > 0 ? Math.min(1, elapsed / ramp.durationMs) : 1;
+        if (frac < 1) {
+          commandPower = Math.round(ramp.startWatts + (safeTarget - ramp.startWatts) * frac);
+          pidController.reset();
+        } else {
+          ramp.active = false;
+          commandPower = safeTarget;
+        }
       }
-      const maxTrainerW = Math.round((p.ftp || 250) * 1.5);
-      commandPower = Math.max(30, Math.min(maxTrainerW, commandPower));
+
+      const isHalfPowerBlocked = p.halfPowerDetected && !p.pmDoublePower;
+      if (!ramp.active && p.powerMatchEnabled && p.isPmConnected && !isHalfPowerBlocked) {
+        const rawBuf = pmLiveBufferRef.current;
+        const mult = p.pmDoublePower ? 2 : 1;
+        const scaledAvg = rawBuf.length > 0
+          ? Math.round((rawBuf.reduce((a, b) => a + b, 0) / rawBuf.length) * mult)
+          : 0;
+
+        // 4s faza smirivanja nakon starta ili promjene intervala kako Direto koračni motor ne bi dobio PID prelet
+        const settled =
+          now - ergActiveSinceRef.current >= PID_SETTLE_DELAY_MS &&
+          now - ergTargetChangedAtRef.current >= PID_SETTLE_DELAY_MS;
+
+        // Korigiraj otpor samo kad se trenažer smirio i vozač aktivno okreće pedale (>=45 rpm i >=35 W)
+        if (settled && scaledAvg >= 35 && p.currentCadence >= 45) {
+          commandPower = pidController.compute(safeTarget, scaledAvg, p.currentCadence);
+        }
+      }
+      commandPower = Math.max(30, Math.min(maxTrainerW, Math.round(commandPower)));
     }
+
+    // Izbjegni dupli identični GATT upis unutar 350ms (npr. simultani okidač dva effecta pri spajanju)
+    if (
+      !force &&
+      ergLastSentRef.current.watts === commandPower &&
+      now - ergLastSentRef.current.at < 350
+    ) {
+      return;
+    }
+    ergLastSentRef.current = { watts: commandPower, at: now };
 
     const buffer = new ArrayBuffer(3);
     const view = new DataView(buffer);
@@ -2346,9 +2604,83 @@ export default function TrainerTab({
     dispatchErgTargetRef.current = dispatchErgTarget;
   }, [dispatchErgTarget]);
 
+  // Soft-Start rampa (3.2s) pri pokretanju/nastavku pedaliranja i Standby (50W) kad pedale stanu ili je pauza!
+  useEffect(() => {
+    if (!ftmsControlChar || controlMode !== 'ERG') {
+      ergWasActiveRef.current = false;
+      ergRampRef.current.active = false;
+      ergLastSentRef.current = { watts: null, at: 0 };
+      return;
+    }
+
+    let rampTimer = null;
+
+    if (isErgPedalingActive && !ergWasActiveRef.current) {
+      const now = Date.now();
+      const p = ergParamsRef.current;
+      const target = Math.max(30, Math.round(p.activeTargetPower || 100));
+      const startWatts = Math.max(
+        30,
+        Math.min(target, Math.max(ERG_STANDBY_WATTS, Math.round(p.activeLivePower || ERG_STANDBY_WATTS)))
+      );
+
+      ergWasActiveRef.current = true;
+      ergActiveSinceRef.current = now;
+
+      if (target - startWatts > 15) {
+        // Kreni odmah od 25% koraka rampe (npr. 50W -> 85W -> 120W -> 155W -> 190W kroz ~2.4s) bez praznog čekanja
+        ergRampRef.current = {
+          active: true,
+          startAt: now - Math.round(ERG_SOFT_START_MS / 4),
+          startWatts,
+          durationMs: ERG_SOFT_START_MS
+        };
+        logBleEvent(
+          'info',
+          'TRAINER',
+          coreTr(
+            `ERG Soft-Start rampa: ${startWatts}W → ${target}W`,
+            `ERG Soft-Start ramp: ${startWatts}W → ${target}W`
+          )
+        );
+        dispatchErgTarget(true, true);
+
+        rampTimer = setInterval(() => {
+          if (!ergRampRef.current.active) {
+            clearInterval(rampTimer);
+            rampTimer = null;
+            return;
+          }
+          if (bleConnectingRef.current || pmReconnectingRef.current) return;
+          dispatchErgTarget(false);
+        }, 800);
+      } else {
+        ergRampRef.current.active = false;
+        dispatchErgTarget(true, true);
+      }
+    } else if (!isErgPedalingActive && ergWasActiveRef.current) {
+      ergWasActiveRef.current = false;
+      ergRampRef.current.active = false;
+      logBleEvent(
+        'info',
+        'TRAINER',
+        coreTr(
+          `ERG Standby: otpor otpušten na ${ERG_STANDBY_WATTS}W (pauza/0 RPM)`,
+          `ERG Standby: resistance released to ${ERG_STANDBY_WATTS}W (paused/0 RPM)`
+        )
+      );
+      dispatchErgTarget(true, true);
+    }
+
+    return () => {
+      if (rampTimer) clearInterval(rampTimer);
+    };
+  }, [isErgPedalingActive, ftmsControlChar, controlMode, dispatchErgTarget]);
+
   // Trenutno slanje nove ERG snage čim se promijeni interval, intenzitet, mod (RES->ERG), P.Match ON/OFF ili ×2 prekidač!
   useEffect(() => {
     if (!ftmsControlChar || controlMode !== 'ERG') return;
+    ergTargetChangedAtRef.current = Date.now();
     dispatchErgTarget(true);
   }, [activeTargetPower, controlMode, ftmsControlChar, powerMatchEnabled, pmDoublePower, halfPowerDetected, dispatchErgTarget]);
 
@@ -2673,6 +3005,7 @@ export default function TrainerTab({
   const autoBleAttachRef = useRef(null);
   autoBleAttachRef.current = async (role, device, meta = {}) => {
     const extra = meta?.desktopAddress ? { desktopAddress: meta.desktopAddress } : {};
+    const resolvedName = (device?.name && device.name.trim()) || (meta?.knownName && meta.knownName.trim()) || '';
     bleConnectingRef.current = role;
     setBleConnectingType(role);
     try {
@@ -2685,27 +3018,27 @@ export default function TrainerTab({
           throw err;
         }
         setKnownBleDevices(rememberKnownBleDevice('trainer', device, 'FTMS Trainer', extra));
-        showHudToast(coreTr('Auto-BLE: Trenažer spojen!', 'Auto-BLE: Trainer connected!'), device.name || coreTr('FTMS Trenažer', 'FTMS Trainer'), 'emerald');
+        showHudToast(coreTr('Auto-BLE: Trenažer spojen!', 'Auto-BLE: Trainer connected!'), resolvedName || coreTr('FTMS Trenažer', 'FTMS Trainer'), 'emerald');
       } else if (role === 'pm') {
         await setupPmDevice(device);
         setKnownBleDevices(rememberKnownBleDevice('pm', device, 'PowerMeter', extra));
-        showHudToast(coreTr('Auto-BLE: PowerMeter spojen!', 'Auto-BLE: PowerMeter connected!'), device.name || 'PowerMeter', 'emerald');
+        showHudToast(coreTr('Auto-BLE: PowerMeter spojen!', 'Auto-BLE: PowerMeter connected!'), resolvedName || 'PowerMeter', 'emerald');
       } else if (role === 'hr') {
         await setupHRDevice(device);
         setKnownBleDevices(rememberKnownBleDevice('hr', device, 'Heart Rate', extra));
-        showHudToast(coreTr('Auto-BLE: Pulsmetar spojen!', 'Auto-BLE: HR Monitor connected!'), device.name || 'Heart Rate', 'emerald');
+        showHudToast(coreTr('Auto-BLE: Pulsmetar spojen!', 'Auto-BLE: HR Monitor connected!'), resolvedName || 'Heart Rate', 'emerald');
       } else if (role === 'click') {
         const controller = zwiftClickRef.current;
         if (!controller) throw new Error('Zwift Click controller missing');
         await controller.connectDevice(device);
         setKnownBleDevices(rememberKnownBleDevice('click', device, 'Zwift Click', extra));
-        showHudToast(coreTr('Auto-BLE: Zwift Click spojen!', 'Auto-BLE: Zwift Click connected!'), device.name || 'Zwift Click', 'emerald');
+        showHudToast(coreTr('Auto-BLE: Zwift Click spojen!', 'Auto-BLE: Zwift Click connected!'), resolvedName || 'Zwift Click', 'emerald');
       } else if (role === 'obc') {
         const controller = obcRef.current;
         if (!controller) throw new Error('OBC controller missing');
         await controller.connectDevice(device);
         setKnownBleDevices(rememberKnownBleDevice('obc', device, 'OpenBikeControl', extra));
-        showHudToast(coreTr('Auto-BLE: OBC spojen!', 'Auto-BLE: OBC connected!'), device.name || 'OpenBikeControl', 'emerald');
+        showHudToast(coreTr('Auto-BLE: OBC spojen!', 'Auto-BLE: OBC connected!'), resolvedName || 'OpenBikeControl', 'emerald');
       }
     } finally {
       if (bleConnectingRef.current === role) {
