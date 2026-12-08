@@ -492,6 +492,8 @@ export default function TrainerTab({
   const [extendCountdown, setExtendCountdown] = useState(EXTEND_PROMPT_AUTO_FINISH_SEC);
   const [extendCountdownPaused, setExtendCountdownPaused] = useState(false);
   const handleFinishWorkoutRef = useRef(null);
+  const lastSavedSessionRef = useRef(null);
+  const [isDiscardingFinished, setIsDiscardingFinished] = useState(false);
   const [intervalSummary, setIntervalSummary] = useState(null);
   const intervalSummaryTimerRef = useRef(null);
   const prevStepIndexRef = useRef(0);
@@ -932,6 +934,8 @@ export default function TrainerTab({
     }
 
     // Pozovi parent callback za navigaciju
+    lastSavedSessionRef.current = null;
+    setIsDiscardingFinished(false);
     setExtendCountdownPaused(false);
     if (onClose) onClose();
   }, [disconnectAllSensors, onClose, userId, dismissIntervalSummary]);
@@ -940,6 +944,59 @@ export default function TrainerTab({
     handleCloseWorkout();
     if (onActiveSessionPersisted) onActiveSessionPersisted();
   }, [handleCloseWorkout, onActiveSessionPersisted]);
+
+  const handleDiscardFinishedWorkout = useCallback(async () => {
+    if (isDiscardingFinished) return;
+    setIsDiscardingFinished(true);
+    const saved = lastSavedSessionRef.current;
+
+    try {
+      // 1. Ukloni iz lokalne liste završenih aktivnosti
+      if (saved?.localId) {
+        const localKey = `ai_trener_local_completed_activities_${userId || 'guest'}`;
+        const existing = JSON.parse(localStorage.getItem(localKey) || '[]');
+        const filtered = Array.isArray(existing) ? existing.filter((a) => a?.id !== saved.localId) : [];
+        localStorage.setItem(localKey, JSON.stringify(filtered));
+      }
+
+      // 2. Ukloni iz lokalnog zapisa napretka ako je upisan
+      if (saved?.completedLevelRecordId) {
+        const lvlKey = `ai_trener_completed_workouts_${userId || 'guest'}`;
+        const existingLvl = JSON.parse(localStorage.getItem(lvlKey) || '[]');
+        const filteredLvl = Array.isArray(existingLvl)
+          ? existingLvl.filter((r) => r?.id !== saved.completedLevelRecordId)
+          : [];
+        localStorage.setItem(lvlKey, JSON.stringify(filteredLvl));
+      }
+    } catch (e) {
+      console.warn('[TrainerTab] Greška pri lokalnom brisanju odbačene sesije:', e);
+    }
+
+    try {
+      // 3. Ukloni iz Supabase baze za prijavljenog korisnika
+      if (userId && userId !== 'guest' && saved) {
+        if (saved.supabaseId != null) {
+          await supabase
+            .from('completed_activities')
+            .delete()
+            .eq('id', saved.supabaseId)
+            .eq('user_id', userId);
+        } else if (saved.startedAtIso) {
+          await supabase
+            .from('completed_activities')
+            .delete()
+            .eq('user_id', userId)
+            .eq('started_at', saved.startedAtIso);
+        }
+      }
+    } catch (e) {
+      console.error('[TrainerTab] Greška pri brisanju odbačene sesije iz Supabase:', e);
+    } finally {
+      window.dispatchEvent(new CustomEvent('supabase-activity-saved'));
+      handleCloseWorkout();
+      if (onActiveSessionPersisted) onActiveSessionPersisted();
+    }
+  }, [isDiscardingFinished, userId, handleCloseWorkout, onActiveSessionPersisted]);
 
   // Inicijalizacija Web Workera za precizno mjerenje vremena (zaobilazi pozadinsko usporavanje taba)
   useEffect(() => {
@@ -2699,6 +2756,7 @@ export default function TrainerTab({
     const cadData = effectiveHistory.filter(h => h.cadence > 0);
 
     // Provjera prava na upis razine (preko 85% dovršenosti)
+    let completedLevelRecordId = null;
     const isLevelUpEligible = effectiveTotalDur > 0 && (effectiveElapsed / effectiveTotalDur >= 0.85);
     if (isLevelUpEligible && effectiveWorkout && effectiveWorkout.difficulty_score) {
       try {
@@ -2711,6 +2769,7 @@ export default function TrainerTab({
           difficulty_score: effectiveWorkout.difficulty_score || 1.0,
           duration_seconds: effectiveElapsed
         };
+        completedLevelRecordId = newRecord.id;
         localStorage.setItem(`ai_trener_completed_workouts_${userId || 'guest'}`, JSON.stringify([...existingHistory, newRecord]));
         console.log("Napredak zabilježen!", newRecord);
       } catch (e) {
@@ -2802,9 +2861,15 @@ export default function TrainerTab({
 
     // 1. Spremi u localStorage (primarno za Gosta + offline backup za prijavljene)
     let localSavedOk = false;
+    const localId = 'local_act_' + Date.now();
+    lastSavedSessionRef.current = {
+      localId,
+      supabaseId: null,
+      startedAtIso: startedAt.toISOString(),
+      completedLevelRecordId
+    };
     try {
       const localActivities = JSON.parse(localStorage.getItem(`ai_trener_local_completed_activities_${userId || 'guest'}`) || '[]');
-      const localId = 'local_act_' + Date.now();
       const localActivity = {
         id: localId,
         ...activityPayload,
@@ -2827,17 +2892,25 @@ export default function TrainerTab({
       }, 300);
     } else {
       // Prijavljeni korisnik: spremi i u Supabase (uz user_id)
-      supabase.from('completed_activities').insert({ ...activityPayload, user_id: userId }).then(({ error: saveErr }) => {
-        if (saveErr) {
-          console.error('Greška pri spremanju u Supabase:', saveErr);
-          setSaveStatus(localSavedOk ? 'saved_local' : 'error');
-        } else {
-          setSaveStatus('saved');
-        }
-        setTimeout(() => {
-          window.dispatchEvent(new CustomEvent('supabase-activity-saved'));
-        }, 300);
-      });
+      supabase
+        .from('completed_activities')
+        .insert({ ...activityPayload, user_id: userId })
+        .select('id')
+        .single()
+        .then(({ data: savedRow, error: saveErr }) => {
+          if (saveErr) {
+            console.error('Greška pri spremanju u Supabase:', saveErr);
+            setSaveStatus(localSavedOk ? 'saved_local' : 'error');
+          } else {
+            if (savedRow?.id != null && lastSavedSessionRef.current?.localId === localId) {
+              lastSavedSessionRef.current.supabaseId = savedRow.id;
+            }
+            setSaveStatus('saved');
+          }
+          setTimeout(() => {
+            window.dispatchEvent(new CustomEvent('supabase-activity-saved'));
+          }, 300);
+        });
     }
 
     // 3. Opcionalni automatski .FIT upload na Intervals.icu i/ili Stravu
@@ -2961,8 +3034,13 @@ export default function TrainerTab({
         persistCheckpointNow(true);
       }, 100);
     } else {
+      setIsPlaying(false);
+      setIsAutoPaused(false);
       setElapsedTime(totalDuration);
-      handleFinishWorkout();
+      setExtendCountdown(EXTEND_PROMPT_AUTO_FINISH_SEC);
+      setExtendCountdownPaused(false);
+      setShowExtendPrompt(true);
+      closeMiniHudRef.current();
     }
   };
 
@@ -4583,6 +4661,8 @@ export default function TrainerTab({
         onExtendAfterFinish={handleExtendAfterFinish}
         onConfirmFinishFromExtend={handleConfirmFinishFromExtend}
         onDiscardWorkout={handleDiscardWorkout}
+        onDiscardFinishedWorkout={handleDiscardFinishedWorkout}
+        isDiscardingFinished={isDiscardingFinished}
         onSetExtendCountdownPaused={setExtendCountdownPaused}
         isFinished={isFinished}
         confirmStop={confirmStop}

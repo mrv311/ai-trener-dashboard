@@ -28,6 +28,8 @@ export default function TrainerModals({
   onExtendAfterFinish,
   onConfirmFinishFromExtend,
   onDiscardWorkout,
+  onDiscardFinishedWorkout,
+  isDiscardingFinished = false,
   onSetExtendCountdownPaused,
   isFinished,
   confirmStop,
@@ -61,10 +63,15 @@ export default function TrainerModals({
   const [showRideCard, setShowRideCard] = useState(false);
   const [confirmDiscardStop, setConfirmDiscardStop] = useState(false);
   const [confirmDiscardExtend, setConfirmDiscardExtend] = useState(false);
+  const [confirmDiscardFinished, setConfirmDiscardFinished] = useState(false);
 
   useEffect(() => {
     if (!showStopPrompt) setConfirmDiscardStop(false);
   }, [showStopPrompt]);
+
+  useEffect(() => {
+    if (!isFinished) setConfirmDiscardFinished(false);
+  }, [isFinished]);
 
   useEffect(() => {
     if (!showExtendPrompt) {
@@ -641,9 +648,59 @@ export default function TrainerModals({
               </button>
             </div>
 
-            <button onClick={handleReset} className="mt-5 text-zinc-400 font-mono font-bold uppercase tracking-wider hover:text-volt-400 text-xs transition-colors">
-              {tr('Zatvori i vrati se', 'Close & Return')}
-            </button>
+            {confirmDiscardFinished ? (
+              <div className="mt-5 w-full rounded-xl bg-rose-500/10 border border-rose-500/35 p-3.5 flex flex-col gap-2.5 shrink-0">
+                <p className="text-xs text-rose-200 font-semibold">
+                  {tr(
+                    'Obrisati ovu sesiju iz ErgVibe kalendara? (Ako je već poslana na Intervals.icu/Stravu, tamo ostaje dok je ručno ne ukloniš.)',
+                    'Delete this session from your ErgVibe calendar? (If already uploaded to Intervals.icu/Strava, remove it there separately.)'
+                  )}
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={isDiscardingFinished}
+                    onClick={() => setConfirmDiscardFinished(false)}
+                    className="py-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 font-bold text-xs border border-zinc-700 transition-colors disabled:opacity-50"
+                  >
+                    {tr('Odustani', 'Cancel')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isDiscardingFinished}
+                    onClick={() => onDiscardFinishedWorkout && onDiscardFinishedWorkout()}
+                    className="py-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+                  >
+                    {isDiscardingFinished ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="w-3.5 h-3.5" />
+                    )}
+                    {isDiscardingFinished ? tr('Brisanje...', 'Deleting...') : tr('Odbaci i obriši', 'Discard & delete')}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-4 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  className="text-zinc-300 font-mono font-bold uppercase tracking-wider hover:text-volt-400 text-xs transition-colors px-3 py-1.5 rounded-lg hover:bg-zinc-900"
+                >
+                  {tr('Zatvori i vrati se', 'Close & Return')}
+                </button>
+                {onDiscardFinishedWorkout && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDiscardFinished(true)}
+                    className="text-zinc-500 hover:text-rose-400 font-mono font-bold uppercase tracking-wider text-xs transition-colors inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-rose-500/10"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    {tr('Odbaci i obriši sesiju', 'Discard & delete')}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}
