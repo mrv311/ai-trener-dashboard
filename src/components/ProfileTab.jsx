@@ -175,7 +175,7 @@ export default function ProfileTab({
   };
 
   return (
-    <div className="max-w-5xl mx-auto flex flex-col gap-5 animate-in fade-in h-full pb-8">
+    <div className="max-w-6xl mx-auto flex flex-col gap-5 animate-in fade-in h-full pb-8">
 
       {/* RAČUN I SINKRONIZACIJA OBLAKA BANNER */}
       {userId === 'guest' ? (

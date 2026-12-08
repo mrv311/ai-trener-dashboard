@@ -839,7 +839,7 @@ export default function AICoachTab({
   };
 
   return (
-    <div className="w-full max-w-7xl mx-auto flex-1 min-h-0 h-full flex flex-col gap-2.5 md:gap-3 short:md:gap-2 animate-in fade-in overflow-hidden px-1 md:px-2 pt-1 pb-1">
+    <div className="w-full max-w-[1440px] mx-auto flex-1 min-h-0 h-full flex flex-col gap-2.5 md:gap-3 short:md:gap-2 animate-in fade-in overflow-hidden px-1 md:px-2 pt-1 pb-1">
       {/* GORNJI HEADER + SUB-NAVIGATION */}
       <div className="carbon-panel rounded-xl p-3 md:px-4 md:py-3 short:p-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 short:gap-2 shrink-0">
         <div className="flex items-center gap-3 min-w-0">

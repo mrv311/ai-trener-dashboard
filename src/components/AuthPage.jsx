@@ -73,26 +73,26 @@ export default function AuthPage({ onGuestLogin, authNotice, onClearNotice, onOp
       <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 bg-zinc-900 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden animate-in fade-in">
 
         {/* Lijeva telemetrijska showcase sekcija (Desktop & Tablet) */}
-        <div className="lg:col-span-7 p-7 md:p-10 bg-zinc-950/70 bg-carbon-weave border-b lg:border-b-0 lg:border-r border-zinc-800 flex flex-col justify-between relative overflow-hidden">
-          <div className="absolute top-0 left-0 right-0 h-[3px] bg-gradient-to-r from-volt-400 via-volt-500/50 to-transparent" />
+        <div className="lg:col-span-7 p-7 md:p-10 bg-zinc-950/75 border-b lg:border-b-0 lg:border-r border-zinc-800/90 flex flex-col justify-between relative overflow-hidden">
+          <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-volt-400/80 via-volt-500/30 to-transparent" />
 
           <div>
             <div className="flex items-start justify-between gap-3 mb-8">
-              <div className="flex items-center gap-3.5">
-                <BrandLogo size={48} spinning />
+              <div className="flex items-center gap-3">
+                <BrandLogo size={42} spinning />
                 <div>
-                  <div className="font-display font-bold text-2xl tracking-wider uppercase text-zinc-100 leading-none">
+                  <div className="font-display font-bold text-2xl tracking-wide uppercase text-zinc-100 leading-none">
                     ERG<span className="text-volt-400">VIBE</span>
                   </div>
-                  <div className="font-mono text-[11px] uppercase tracking-widest text-zinc-500 mt-1">
-                    Indoor Cycling Telemetry · FTMS Cockpit
+                  <div className="text-xs text-zinc-500 mt-0.5">
+                    Indoor Cycling Telemetry &amp; FTMS Cockpit
                   </div>
                 </div>
               </div>
               <LanguageSwitcher />
             </div>
 
-            <h1 className="font-display font-bold text-3xl md:text-4xl uppercase tracking-wide text-zinc-100 leading-[1.12] max-w-lg">
+            <h1 className="font-sans font-semibold text-3xl md:text-4xl tracking-tight text-zinc-100 leading-[1.15] max-w-lg">
               {tr('Precizna kontrola watta.', 'Precision watt control.')}{' '}
               <span className="text-volt-400">{tr('Bez suvišne magle.', 'Zero fluff.')}</span>
             </h1>
@@ -105,40 +105,40 @@ export default function AuthPage({ onGuestLogin, authNotice, onClearNotice, onOp
 
             {/* Tehničke kartice mogućnosti */}
             <div className="grid grid-cols-2 gap-2.5 mt-7">
-              <div className="p-3 rounded-lg bg-zinc-900/90 border border-zinc-800 flex items-start gap-2.5">
+              <div className="p-3 rounded-lg bg-zinc-900/90 border border-zinc-800/90 flex items-start gap-2.5">
                 <Bluetooth className="w-4 h-4 text-volt-400 shrink-0 mt-0.5" />
                 <div>
-                  <div className="font-mono text-xs font-bold text-zinc-200">FTMS ERG &amp; 24G SIM</div>
-                  <div className="text-[11px] text-zinc-500">Direto, Kickr, Neo + Zwift Click</div>
+                  <div className="text-xs font-semibold text-zinc-100">FTMS ERG &amp; 24G SIM</div>
+                  <div className="text-[11px] text-zinc-500 mt-0.5">Direto, Kickr, Neo + Zwift Click</div>
                 </div>
               </div>
-              <div className="p-3 rounded-lg bg-zinc-900/90 border border-zinc-800 flex items-start gap-2.5">
+              <div className="p-3 rounded-lg bg-zinc-900/90 border border-zinc-800/90 flex items-start gap-2.5">
                 <Cpu className="w-4 h-4 text-volt-400 shrink-0 mt-0.5" />
                 <div>
-                  <div className="font-mono text-xs font-bold text-zinc-200">Power Match PID</div>
-                  <div className="text-[11px] text-zinc-500">
+                  <div className="text-xs font-semibold text-zinc-100">Power Match PID</div>
+                  <div className="text-[11px] text-zinc-500 mt-0.5">
                     {tr('Automatski lock na vanjski PM', 'Auto lock to external power meter')}
                   </div>
                 </div>
               </div>
-              <div className="p-3 rounded-lg bg-zinc-900/90 border border-zinc-800 flex items-start gap-2.5">
+              <div className="p-3 rounded-lg bg-zinc-900/90 border border-zinc-800/90 flex items-start gap-2.5">
                 <Sparkles className="w-4 h-4 text-volt-400 shrink-0 mt-0.5" />
                 <div>
-                  <div className="font-mono text-xs font-bold text-zinc-200">
+                  <div className="text-xs font-semibold text-zinc-100">
                     {tr('AI Fiziolog', 'AI Physiologist')}
                   </div>
-                  <div className="text-[11px] text-zinc-500">
+                  <div className="text-[11px] text-zinc-500 mt-0.5">
                     {tr('Coggan EF, Pw:HR & planovi', 'Coggan EF, Pw:HR & plans')}
                   </div>
                 </div>
               </div>
-              <div className="p-3 rounded-lg bg-zinc-900/90 border border-zinc-800 flex items-start gap-2.5">
+              <div className="p-3 rounded-lg bg-zinc-900/90 border border-zinc-800/90 flex items-start gap-2.5">
                 <Download className="w-4 h-4 text-volt-400 shrink-0 mt-0.5" />
                 <div>
-                  <div className="font-mono text-xs font-bold text-zinc-200">
+                  <div className="text-xs font-semibold text-zinc-100">
                     {tr('Nativni .FIT + ICU', 'Native .FIT + ICU')}
                   </div>
-                  <div className="text-[11px] text-zinc-500">Garmin, Strava &amp; Intervals.icu</div>
+                  <div className="text-[11px] text-zinc-500 mt-0.5">Garmin, Strava &amp; Intervals.icu</div>
                 </div>
               </div>
             </div>
@@ -146,9 +146,9 @@ export default function AuthPage({ onGuestLogin, authNotice, onClearNotice, onOp
 
           {/* Mini vizualni prikaz Coggan zona na dnu */}
           <div className="mt-8 pt-5 border-t border-zinc-800/80 hidden sm:block">
-            <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-widest text-zinc-500 mb-2">
+            <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-zinc-500 mb-2">
               <span>Coggan Power Zones</span>
-              <span className="text-volt-400">Z1 · Z2 · Z3 · SS · Z4 · Z5 · Z6</span>
+              <span className="text-zinc-400">Z1 · Z2 · Z3 · SS · Z4 · Z5 · Z6</span>
             </div>
             <div className="h-7 flex items-end gap-1">
               <div className="flex-1 h-[32%] bg-zinc-600/40 border-t-2 border-zinc-400" />
@@ -165,12 +165,12 @@ export default function AuthPage({ onGuestLogin, authNotice, onClearNotice, onOp
               <button
                 type="button"
                 onClick={onOpenDesktopModal}
-                className="mt-4 w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/15 border border-sky-500/30 hover:border-sky-400/50 text-left transition-all group"
+                className="mt-4 w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-850 border border-zinc-800 hover:border-zinc-700 text-left transition-colors group"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <Download className="w-4 h-4 text-sky-400 shrink-0" />
+                  <Download className="w-4 h-4 text-volt-400 shrink-0" />
                   <div className="min-w-0">
-                    <div className="text-xs font-bold text-zinc-100 truncate">
+                    <div className="text-xs font-semibold text-zinc-100 truncate">
                       {tr('Preuzmi ErgVibe Desktop (Windows)', 'Download ErgVibe Desktop (Windows)')}
                     </div>
                     <div className="text-[11px] text-zinc-400 truncate">
@@ -178,7 +178,7 @@ export default function AuthPage({ onGuestLogin, authNotice, onClearNotice, onOp
                     </div>
                   </div>
                 </div>
-                <ArrowRight className="w-4 h-4 text-sky-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
+                <ArrowRight className="w-4 h-4 text-zinc-400 group-hover:text-zinc-200 group-hover:translate-x-0.5 transition-all shrink-0" />
               </button>
             )}
           </div>
@@ -187,13 +187,10 @@ export default function AuthPage({ onGuestLogin, authNotice, onClearNotice, onOp
         {/* Desna kolona: Prijava / Registracija */}
         <div className="lg:col-span-5 p-7 md:p-10 flex flex-col justify-center bg-zinc-900">
           <div className="mb-6">
-            <span className="font-mono text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded bg-volt-400/10 text-volt-400 border border-volt-400/25">
-              {isLogin ? tr('Autentifikacija', 'Authentication') : tr('Novi Vozač', 'New Rider')}
-            </span>
-            <h2 className="font-display font-bold text-2xl uppercase tracking-wide text-zinc-100 mt-2">
-              {isLogin ? tr('Prijava u Cockpit', 'Sign In to Cockpit') : tr('Kreiraj ErgVibe Račun', 'Create ErgVibe Account')}
+            <h2 className="font-sans font-semibold text-2xl tracking-tight text-zinc-100">
+              {isLogin ? tr('Prijava u Cockpit', 'Sign In to Cockpit') : tr('Kreiraj ErgVibe račun', 'Create ErgVibe Account')}
             </h2>
-            <p className="text-zinc-400 text-xs mt-1">
+            <p className="text-zinc-400 text-xs mt-1 leading-relaxed">
               {isLogin
                 ? tr(
                     'Sinkroniziraj profil, FTP i povijest treninga u oblaku.',
@@ -241,12 +238,12 @@ export default function AuthPage({ onGuestLogin, authNotice, onClearNotice, onOp
               startIntervalsOAuth();
             }}
             disabled={isIntervalsLoading}
-            className="w-full mb-4 bg-zinc-950 hover:bg-zinc-800 text-volt-400 border border-volt-400/40 hover:border-volt-400 py-3.5 px-4 rounded-xl font-display font-bold uppercase tracking-wider text-xs transition-all shadow-volt-glow flex items-center justify-center gap-2.5 group cursor-pointer disabled:opacity-50"
+            className="w-full mb-4 bg-zinc-950 hover:bg-zinc-850 text-zinc-100 border border-zinc-700/90 hover:border-volt-400/50 py-3 px-4 rounded-xl font-semibold text-xs transition-colors flex items-center justify-center gap-2.5 group cursor-pointer disabled:opacity-50"
           >
             {isIntervalsLoading ? (
               <Loader2 className="w-4 h-4 animate-spin text-volt-400" />
             ) : (
-              <LinkIcon className="w-4 h-4 text-volt-400 group-hover:scale-110 transition-transform" />
+              <LinkIcon className="w-4 h-4 text-volt-400 group-hover:scale-105 transition-transform" />
             )}
             <span>
               {isIntervalsLoading
@@ -257,7 +254,7 @@ export default function AuthPage({ onGuestLogin, authNotice, onClearNotice, onOp
 
           <div className="flex items-center gap-3 mb-4">
             <div className="h-px bg-zinc-800 flex-1" />
-            <span className="font-mono text-[10px] text-zinc-500 uppercase tracking-widest">
+            <span className="text-[11px] text-zinc-500">
               {tr('ili klasičnim računom', 'or with email')}
             </span>
             <div className="h-px bg-zinc-800 flex-1" />
@@ -265,7 +262,7 @@ export default function AuthPage({ onGuestLogin, authNotice, onClearNotice, onOp
 
           <form onSubmit={handleAuth} className="space-y-4">
             <div>
-              <label className="block font-mono text-[11px] font-bold text-zinc-400 uppercase tracking-wider mb-1.5">
+              <label className="block text-xs font-medium text-zinc-400 mb-1.5">
                 {tr('Email adresa', 'Email address')}
               </label>
               <div className="relative">
@@ -276,13 +273,13 @@ export default function AuthPage({ onGuestLogin, authNotice, onClearNotice, onOp
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder={tr('vozac@primjer.hr', 'rider@example.com')}
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded-lg py-2.5 pl-10 pr-4 text-sm text-zinc-100 font-medium focus:border-volt-400 focus:outline-none transition-colors placeholder:text-zinc-600"
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-lg py-2.5 pl-10 pr-4 text-sm text-zinc-100 font-medium focus:border-zinc-600 focus:outline-none transition-colors placeholder:text-zinc-600"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block font-mono text-[11px] font-bold text-zinc-400 uppercase tracking-wider mb-1.5">
+              <label className="block text-xs font-medium text-zinc-400 mb-1.5">
                 {tr('Lozinka', 'Password')}
               </label>
               <div className="relative">
@@ -293,7 +290,7 @@ export default function AuthPage({ onGuestLogin, authNotice, onClearNotice, onOp
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded-lg py-2.5 pl-10 pr-4 text-sm text-zinc-100 font-medium focus:border-volt-400 focus:outline-none transition-colors placeholder:text-zinc-600"
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-lg py-2.5 pl-10 pr-4 text-sm text-zinc-100 font-medium focus:border-zinc-600 focus:outline-none transition-colors placeholder:text-zinc-600"
                 />
               </div>
             </div>
@@ -315,7 +312,7 @@ export default function AuthPage({ onGuestLogin, authNotice, onClearNotice, onOp
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-volt-400 hover:bg-volt-300 text-zinc-950 font-display font-bold uppercase tracking-wider py-3 rounded-lg shadow-volt-glow transition-all flex justify-center items-center gap-2 mt-2 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full bg-volt-400 hover:bg-volt-300 text-zinc-950 font-semibold text-sm py-2.5 rounded-lg transition-colors flex justify-center items-center gap-2 mt-2 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {loading ? (
                 <Loader2 className="w-5 h-5 animate-spin" />
@@ -332,7 +329,7 @@ export default function AuthPage({ onGuestLogin, authNotice, onClearNotice, onOp
             <button
               type="button"
               onClick={() => { setIsLogin(!isLogin); setErrorMsg(''); setSuccessMsg(''); }}
-              className="text-xs font-semibold text-zinc-400 hover:text-volt-400 transition-colors block w-full"
+              className="text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-colors block w-full"
             >
               {isLogin
                 ? tr('Nemaš račun? Kreiraj ga ovdje.', "Don't have an account? Create one here.")
@@ -343,7 +340,7 @@ export default function AuthPage({ onGuestLogin, authNotice, onClearNotice, onOp
               <>
                 <div className="flex items-center gap-2 justify-center py-1">
                   <div className="h-px bg-zinc-800 flex-1" />
-                  <span className="font-mono text-[10px] text-zinc-600 uppercase tracking-widest">
+                  <span className="text-[11px] text-zinc-600">
                     {tr('ili bez prijave', 'or without sign-in')}
                   </span>
                   <div className="h-px bg-zinc-800 flex-1" />
@@ -351,7 +348,7 @@ export default function AuthPage({ onGuestLogin, authNotice, onClearNotice, onOp
                 <button
                   type="button"
                   onClick={onGuestLogin}
-                  className="text-xs font-display font-bold uppercase tracking-wider text-zinc-200 hover:text-white bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-700 rounded-lg py-2.5 px-4 w-full transition-all shadow-hardware"
+                  className="text-xs font-medium text-zinc-300 hover:text-zinc-100 bg-zinc-950 hover:bg-zinc-850 border border-zinc-800 hover:border-zinc-700 rounded-lg py-2.5 px-4 w-full transition-colors"
                 >
                   {tr('Nastavi odmah kao Gost', 'Continue Immediately as Guest')}
                 </button>

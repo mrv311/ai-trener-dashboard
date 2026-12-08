@@ -140,7 +140,7 @@ export default function TrainerModals({
             <div className="bg-rose-500/10 border border-rose-500/25 p-3.5 short:p-2.5 rounded-xl mb-4 short:mb-3">
               <Square className="w-8 h-8 text-rose-500 fill-current" />
             </div>
-            <h2 className="text-xl md:text-2xl font-display font-bold text-zinc-100 uppercase tracking-wide mb-2">
+            <h2 className="text-xl font-sans font-semibold tracking-tight text-zinc-100 mb-1.5">
               {tr('Prekinuti trening?', 'End workout?')}
             </h2>
             <p className="text-zinc-400 mb-6 short:mb-4 text-xs md:text-sm">
@@ -159,7 +159,7 @@ export default function TrainerModals({
                   <button
                     type="button"
                     onClick={() => setConfirmDiscardStop(false)}
-                    className="py-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 font-bold text-xs border border-zinc-700 transition-colors"
+                    className="py-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 font-semibold text-xs border border-zinc-700 transition-colors"
                   >
                     {tr('Odustani', 'Cancel')}
                   </button>
@@ -169,7 +169,7 @@ export default function TrainerModals({
                       setConfirmDiscardStop(false);
                       if (onDiscardWorkout) onDiscardWorkout();
                     }}
-                    className="py-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                    className="py-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     {tr('Odbaci', 'Discard')}
@@ -181,7 +181,7 @@ export default function TrainerModals({
                 <button
                   type="button"
                   onClick={confirmStop}
-                  className="w-full py-3 short:py-2.5 bg-volt-400 hover:bg-volt-300 text-zinc-950 rounded-xl font-bold transition-colors flex items-center justify-center gap-2"
+                  className="w-full py-3 short:py-2.5 bg-volt-400 hover:bg-volt-300 text-zinc-950 rounded-xl font-semibold transition-colors flex items-center justify-center gap-2"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   {tr('Završi i spremi', 'Finish & save')}
@@ -189,7 +189,7 @@ export default function TrainerModals({
                 <button
                   type="button"
                   onClick={cancelStop}
-                  className="w-full py-3 short:py-2.5 bg-zinc-900 text-zinc-200 rounded-xl font-bold hover:bg-zinc-800 transition-colors border border-zinc-800"
+                  className="w-full py-3 short:py-2.5 bg-zinc-900 text-zinc-200 rounded-xl font-semibold hover:bg-zinc-800 transition-colors border border-zinc-800"
                 >
                   {tr('Nastavi vožnju', 'Keep riding')}
                 </button>
@@ -197,7 +197,7 @@ export default function TrainerModals({
                   <button
                     type="button"
                     onClick={() => setConfirmDiscardStop(true)}
-                    className="w-full py-2.5 short:py-2 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 hover:text-rose-300 rounded-xl font-bold text-xs border border-rose-500/25 transition-colors flex items-center justify-center gap-1.5 mt-1"
+                    className="w-full py-2.5 short:py-2 bg-rose-500/10 hover:bg-rose-500/15 text-rose-400 hover:text-rose-300 rounded-xl font-medium text-xs border border-rose-500/25 transition-colors flex items-center justify-center gap-1.5 mt-1"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     {tr('Odbaci trening (bez spremanja)', 'Discard workout (don\'t save)')}
@@ -212,15 +212,15 @@ export default function TrainerModals({
       {/* MODAL: Kraj treninga — produžiti hlađenje ili završiti (TrainerRoad stil) */}
       {showExtendPrompt && !isFinished && !showStopPrompt && (
         <div className="fixed inset-0 z-[105] bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 md:p-6 animate-in zoom-in-95 duration-200">
-          <div className="carbon-panel rounded-2xl p-6 md:p-7 short:p-5 max-w-md w-full shadow-2xl flex flex-col items-center text-center border border-volt-400/25">
-            <div className="bg-volt-400/10 border border-volt-400/30 p-3.5 short:p-2.5 rounded-xl mb-3">
-              <Award className="w-8 h-8 md:w-9 md:h-9 text-volt-400" />
+          <div className="carbon-panel rounded-2xl p-6 md:p-7 short:p-5 max-w-md w-full shadow-2xl flex flex-col items-center text-center border border-zinc-700/90">
+            <div className="bg-zinc-950 border border-zinc-800 p-3 short:p-2.5 rounded-xl mb-3">
+              <Award className="w-8 h-8 text-volt-400" />
             </div>
-            <span className="text-[10px] font-mono font-bold uppercase tracking-[0.22em] text-volt-400">
-              {tr('TRENING ZAVRŠEN', 'WORKOUT COMPLETE')}
+            <span className="text-[11px] font-medium uppercase tracking-wider text-volt-400">
+              {tr('Trening završen', 'Workout Complete')}
             </span>
-            <h2 className="text-xl md:text-2xl font-display font-bold text-zinc-100 uppercase tracking-wide mt-1 mb-1.5">
-              {workoutFromCalendar ? workoutFromCalendar.title : tr('Slobodna Vožnja', 'Free Ride')}
+            <h2 className="text-xl md:text-2xl font-sans font-semibold tracking-tight text-zinc-100 mt-1 mb-1.5">
+              {workoutFromCalendar ? workoutFromCalendar.title : tr('Slobodna vožnja', 'Free Ride')}
             </h2>
             <p className="text-zinc-400 text-xs md:text-sm mb-4">
               {tr(
@@ -232,15 +232,15 @@ export default function TrainerModals({
             {/* Mini pregled dosadašnje sesije */}
             <div className="grid grid-cols-3 gap-2 w-full mb-5 bg-zinc-950/80 border border-zinc-800/90 rounded-xl p-2.5 font-mono telemetry-num">
               <div className="flex flex-col items-center">
-                <span className="text-[9px] uppercase tracking-widest text-zinc-500">{tr('VRIJEME', 'TIME')}</span>
+                <span className="text-[10px] uppercase tracking-wider text-zinc-500">{tr('Vrijeme', 'Time')}</span>
                 <span className="text-sm md:text-base font-bold text-zinc-100">{formatDurationClock(elapsedTime)}</span>
               </div>
               <div className="flex flex-col items-center border-x border-zinc-800/80">
-                <span className="text-[9px] uppercase tracking-widest text-zinc-500">NP</span>
+                <span className="text-[10px] uppercase tracking-wider text-zinc-500">NP</span>
                 <span className="text-sm md:text-base font-bold text-volt-400">{liveMetrics?.np || 0} W</span>
               </div>
               <div className="flex flex-col items-center">
-                <span className="text-[9px] uppercase tracking-widest text-zinc-500">TSS</span>
+                <span className="text-[10px] uppercase tracking-wider text-zinc-500">TSS</span>
                 <span className="text-sm md:text-base font-bold text-zinc-100">{liveMetrics?.tss || 0}</span>
               </div>
             </div>
@@ -260,7 +260,7 @@ export default function TrainerModals({
                       setConfirmDiscardExtend(false);
                       if (onSetExtendCountdownPaused) onSetExtendCountdownPaused(false);
                     }}
-                    className="py-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 font-bold text-xs border border-zinc-700 transition-colors"
+                    className="py-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 font-semibold text-xs border border-zinc-700 transition-colors"
                   >
                     {tr('Odustani', 'Cancel')}
                   </button>
@@ -271,7 +271,7 @@ export default function TrainerModals({
                       if (onSetExtendCountdownPaused) onSetExtendCountdownPaused(false);
                       if (onDiscardWorkout) onDiscardWorkout();
                     }}
-                    className="py-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                    className="py-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     {tr('Odbaci trening', 'Discard ride')}
@@ -285,9 +285,9 @@ export default function TrainerModals({
                   <button
                     type="button"
                     onClick={() => onExtendAfterFinish && onExtendAfterFinish(5)}
-                    className="flex flex-col items-center justify-center py-3 px-3 rounded-xl bg-volt-400/12 hover:bg-volt-400/20 border border-volt-400/40 text-volt-300 transition-all active:scale-[0.98]"
+                    className="flex flex-col items-center justify-center py-3 px-3 rounded-xl bg-volt-400/15 hover:bg-volt-400/20 border border-volt-400/35 text-volt-300 transition-colors active:scale-[0.98]"
                   >
-                    <span className="flex items-center gap-1 text-base md:text-lg font-display font-bold uppercase tracking-wide text-volt-300">
+                    <span className="flex items-center gap-1 text-base font-sans font-semibold text-volt-300">
                       <Plus className="w-4 h-4" /> 5 min
                     </span>
                     <span className="text-[10px] font-mono text-zinc-400 mt-0.5">
@@ -298,9 +298,9 @@ export default function TrainerModals({
                   <button
                     type="button"
                     onClick={() => onExtendAfterFinish && onExtendAfterFinish(10)}
-                    className="flex flex-col items-center justify-center py-3 px-3 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 transition-all active:scale-[0.98]"
+                    className="flex flex-col items-center justify-center py-3 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/20 border border-emerald-500/35 text-emerald-300 transition-colors active:scale-[0.98]"
                   >
-                    <span className="flex items-center gap-1 text-base md:text-lg font-display font-bold uppercase tracking-wide text-emerald-300">
+                    <span className="flex items-center gap-1 text-base font-sans font-semibold text-emerald-300">
                       <Plus className="w-4 h-4" /> 10 min
                     </span>
                     <span className="text-[10px] font-mono text-zinc-400 mt-0.5">
@@ -313,7 +313,7 @@ export default function TrainerModals({
                 <button
                   type="button"
                   onClick={onConfirmFinishFromExtend}
-                  className="relative overflow-hidden w-full py-3.5 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-100 font-bold border border-zinc-700/90 transition-colors flex items-center justify-center gap-2"
+                  className="relative overflow-hidden w-full py-3.5 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-100 font-semibold border border-zinc-700/90 transition-colors flex items-center justify-center gap-2"
                 >
                   <CheckCircle2 className="w-4 h-4 text-volt-400 shrink-0" />
                   <span>{tr('Završi i spremi', 'Finish & save')}</span>
@@ -333,7 +333,7 @@ export default function TrainerModals({
                       setConfirmDiscardExtend(true);
                       if (onSetExtendCountdownPaused) onSetExtendCountdownPaused(true);
                     }}
-                    className="mt-3 text-xs font-mono font-bold text-zinc-500 hover:text-rose-400 transition-colors inline-flex items-center gap-1.5 py-1 px-2 rounded-lg hover:bg-rose-500/10"
+                    className="mt-3 text-xs font-medium text-zinc-500 hover:text-rose-400 transition-colors inline-flex items-center gap-1.5 py-1 px-2 rounded-lg hover:bg-rose-500/10"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     {tr('Odbaci trening (bez spremanja)', 'Discard workout (don\'t save)')}
@@ -359,46 +359,46 @@ export default function TrainerModals({
       {isFinished && summaryStats && (
         <div className="fixed inset-0 z-[100] bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 md:p-6 animate-in zoom-in-95 duration-300">
           <div className="carbon-panel rounded-2xl p-5 md:p-7 short:p-4 max-w-2xl w-full shadow-2xl flex flex-col items-center text-center max-h-[94dvh] overflow-y-auto custom-scrollbar">
-            <div className="bg-volt-400/10 border border-volt-400/30 p-3 md:p-3.5 rounded-xl mb-3 shrink-0">
-              <Award className="w-9 h-9 md:w-12 md:h-12 text-volt-400" />
+            <div className="bg-zinc-950 border border-zinc-800 p-3 rounded-xl mb-3 shrink-0">
+              <Award className="w-8 h-8 md:w-10 md:h-10 text-volt-400" />
             </div>
-            <span className="text-[10px] font-mono font-bold uppercase tracking-[0.22em] text-volt-400 shrink-0">
-              {tr('SESIJA ZAVRŠENA', 'SESSION COMPLETE')}
+            <span className="text-[11px] font-medium uppercase tracking-wider text-volt-400 shrink-0">
+              {tr('Sesija završena', 'Session Complete')}
             </span>
-            <h2 className="text-2xl md:text-3xl font-display font-bold text-zinc-100 uppercase tracking-wide mt-0.5 shrink-0">
-              {workoutFromCalendar ? workoutFromCalendar.title : tr('Slobodna Vožnja', 'Free Ride')}
+            <h2 className="text-xl md:text-2xl font-sans font-semibold tracking-tight text-zinc-100 mt-0.5 shrink-0">
+              {workoutFromCalendar ? workoutFromCalendar.title : tr('Slobodna vožnja', 'Free Ride')}
             </h2>
             <div className="h-3 shrink-0" />
 
             {/* Glavne metrike: Vrijeme, Snaga, Puls, Kadenca */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 w-full mb-2.5 shrink-0">
-              <div className="bg-zinc-950 p-3 rounded-xl border border-zinc-800 flex flex-col items-center justify-center">
-                <p className="text-[9px] font-mono font-bold uppercase text-volt-400 tracking-widest mb-1 flex items-center gap-1">
-                  <Clock className="w-3 h-3" /> {tr('Vrijeme', 'Time')}
+              <div className="bg-zinc-950/90 p-3 rounded-xl border border-zinc-800/90 flex flex-col items-center justify-center">
+                <p className="text-[10px] font-medium uppercase text-zinc-400 tracking-wider mb-1 flex items-center gap-1">
+                  <Clock className="w-3 h-3 text-volt-400" /> {tr('Vrijeme', 'Time')}
                 </p>
                 <p className="text-lg md:text-xl font-display font-bold text-zinc-100 telemetry-num">
                   {formatDurationClock(summaryStats.totalDur)}
                 </p>
               </div>
-              <div className="bg-zinc-950 p-3 rounded-xl border border-zinc-800 flex flex-col items-center justify-center">
-                <p className="text-[9px] font-mono font-bold uppercase text-zinc-400 tracking-widest mb-1">
+              <div className="bg-zinc-950/90 p-3 rounded-xl border border-zinc-800/90 flex flex-col items-center justify-center">
+                <p className="text-[10px] font-medium uppercase text-zinc-400 tracking-wider mb-1">
                   {tr('Avg Snaga', 'Avg Power')}
                 </p>
                 <p className="text-lg md:text-xl font-display font-bold text-zinc-100 telemetry-num">
                   {summaryStats.avgPower} <span className="text-xs font-mono text-zinc-500">W</span>
                 </p>
-                {isPmConnected && <p className="text-[8px] font-mono text-violet-400 font-bold mt-0.5">POWERMETER</p>}
+                {isPmConnected && <p className="text-[9px] font-mono text-violet-400 font-medium mt-0.5">PowerMeter</p>}
               </div>
-              <div className="bg-zinc-950 p-3 rounded-xl border border-zinc-800 flex flex-col items-center justify-center">
-                <p className="text-[9px] font-mono font-bold uppercase text-rose-400 tracking-widest mb-1">
+              <div className="bg-zinc-950/90 p-3 rounded-xl border border-zinc-800/90 flex flex-col items-center justify-center">
+                <p className="text-[10px] font-medium uppercase text-zinc-400 tracking-wider mb-1">
                   {tr('Avg Puls', 'Avg HR')}
                 </p>
                 <p className="text-lg md:text-xl font-display font-bold text-zinc-100 telemetry-num">
                   {summaryStats.avgHr || '-'} <span className="text-xs font-mono text-zinc-500">bpm</span>
                 </p>
               </div>
-              <div className="bg-zinc-950 p-3 rounded-xl border border-zinc-800 flex flex-col items-center justify-center">
-                <p className="text-[9px] font-mono font-bold uppercase text-sky-400 tracking-widest mb-1">
+              <div className="bg-zinc-950/90 p-3 rounded-xl border border-zinc-800/90 flex flex-col items-center justify-center">
+                <p className="text-[10px] font-medium uppercase text-zinc-400 tracking-wider mb-1">
                   {tr('Kadenca', 'Cadence')}
                 </p>
                 <p className="text-lg md:text-xl font-display font-bold text-zinc-100 telemetry-num">

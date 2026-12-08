@@ -798,7 +798,7 @@ export default function ActivityDetailModal({
         className="carbon-panel rounded-2xl shadow-2xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[90vh] transform transition-all"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex justify-between items-center p-5 border-b border-zinc-800 bg-zinc-950">
+        <div className="flex justify-between items-center px-5 py-4 border-b border-zinc-800/90 bg-zinc-950/90">
           <div className="min-w-0 flex-1 pr-3">
             {isEditingTitle ? (
               <div className="flex items-center gap-2">
@@ -810,7 +810,7 @@ export default function ActivityDetailModal({
                   onChange={(e) => setEditTitle(e.target.value)}
                   onKeyDown={handleTitleKeyDown}
                   disabled={isSavingTitle}
-                  className="text-xl font-display font-bold uppercase tracking-wide text-zinc-100 bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-1 outline-none focus:border-volt-400 transition-all w-full"
+                  className="text-lg font-sans font-semibold tracking-tight text-zinc-100 bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-1 outline-none focus:border-zinc-500 transition-colors w-full"
                 />
                 <button
                   onMouseDown={(e) => e.preventDefault()}
@@ -832,7 +832,7 @@ export default function ActivityDetailModal({
               </div>
             ) : (
               <h2
-                className="text-xl font-display font-bold uppercase tracking-wide text-zinc-100 leading-tight flex items-center gap-2 group/title cursor-pointer hover:text-volt-400 transition-colors"
+                className="text-lg md:text-xl font-sans font-semibold tracking-tight text-zinc-100 leading-tight flex items-center gap-2 group/title cursor-pointer hover:text-volt-300 transition-colors"
                 onClick={handleStartEditTitle}
                 title={tr('Klikni za promjenu naziva', 'Click to rename')}
               >
@@ -844,15 +844,15 @@ export default function ActivityDetailModal({
             <div className="flex items-center gap-2 mt-1 flex-wrap">
               <p className="text-xs font-mono text-zinc-400">{activity.date}</p>
               {isNonCycling && (
-                <span className={`text-[9px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded border ${
-                  isStrength ? 'bg-violet-500/15 text-violet-300 border-violet-500/30' : 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+                <span className={`text-[10px] font-medium px-2 py-0.5 rounded border ${
+                  isStrength ? 'bg-violet-500/10 text-violet-300 border-violet-500/25' : 'bg-sky-500/10 text-sky-300 border-sky-500/25'
                 }`}>
                   {getSportLabel(sportKind, lang)}
                 </span>
               )}
               {dataSource && (
-                <span className={`text-[9px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded border ${dataSource === 'supabase' ? 'bg-violet-500/10 text-violet-300 border-violet-500/25' : 'bg-sky-500/10 text-sky-300 border-sky-500/25'}`}>
-                  {dataSource === 'supabase' ? tr('LOKALNA TELEMETRIJA', 'LOCAL TELEMETRY') : 'INTERVALS.ICU'}
+                <span className="text-[10px] font-mono font-medium px-2 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-zinc-800">
+                  {dataSource === 'supabase' ? tr('Lokalna telemetrija', 'Local Telemetry') : 'Intervals.icu'}
                 </span>
               )}
             </div>
@@ -861,7 +861,7 @@ export default function ActivityDetailModal({
             <button
               type="button"
               onClick={() => aiSectionRef.current?.scrollIntoView({ behavior: 'smooth' })}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-mono font-bold uppercase tracking-wider bg-volt-400/12 hover:bg-volt-400/25 text-volt-400 border border-volt-400/35 transition-all"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-volt-400/15 hover:bg-volt-400/20 text-volt-300 border border-volt-400/30 transition-colors"
               title={tr('Skoči na AI analizu treninga', 'Jump to AI workout analysis')}
             >
               <Sparkles className="w-3.5 h-3.5" />
@@ -873,7 +873,7 @@ export default function ActivityDetailModal({
               aria-label={tr('Zatvori', 'Close')}
               className="p-2 text-zinc-400 hover:text-white bg-zinc-900 hover:bg-zinc-800 rounded-lg transition-colors border border-zinc-800"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>

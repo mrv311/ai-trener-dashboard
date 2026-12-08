@@ -666,7 +666,7 @@ export default function LibraryTab({ onSelectWorkout, onScheduleWorkout, ftp = 2
   };
 
   return (
-    <div className="max-w-6xl mx-auto flex flex-col gap-5 animate-in fade-in pb-20 md:pb-4">
+    <div className="max-w-[1440px] mx-auto flex flex-col gap-5 animate-in fade-in pb-20 md:pb-4">
       {/* ZAGLAVLJE S PRETRAGOM I AKCIJAMA */}
       <div className="carbon-panel rounded-xl p-4 md:p-5 flex flex-col gap-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
