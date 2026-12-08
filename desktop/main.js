@@ -8,14 +8,76 @@ const {
   Menu,
   screen
 } = require('electron');
+const fs = require('fs');
 const path = require('path');
 const pkg = require('./package.json');
 
 const PROD_URL = 'https://ergvibe.vercel.app';
 const LOCAL_URL = 'http://localhost:5173';
+const VERCEL_PREVIEW_HOST_RE = /^ergvibe(?:-[a-z0-9-]+)?\.vercel\.app$/i;
 
+function loadRuntimeConfig() {
+  try {
+    const cfgPath = path.join(__dirname, 'runtime-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+      return {
+        defaultUrl: typeof parsed.defaultUrl === 'string' ? parsed.defaultUrl.trim() : '',
+        channel: typeof parsed.channel === 'string' ? parsed.channel.trim().toLowerCase() : 'production'
+      };
+    }
+  } catch (err) {
+    console.warn('[ErgVibe Desktop] Failed to read runtime-config.json:', err);
+  }
+  return { defaultUrl: '', channel: 'production' };
+}
+
+function getCliUrlArg(argv) {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = String(argv[i] || '');
+    if (arg.startsWith('--url=')) {
+      return arg.slice('--url='.length).trim();
+    }
+    if (arg === '--url' && argv[i + 1]) {
+      return String(argv[i + 1]).trim();
+    }
+  }
+  return '';
+}
+
+function normalizeHttpUrl(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString().replace(/\/+$/, '');
+    }
+  } catch {
+    // Ignore invalid URL
+  }
+  return '';
+}
+
+const runtimeConfig = loadRuntimeConfig();
 const isLocalMode = process.argv.includes('--local');
-const TARGET_URL = process.env.ERGVIBE_URL || (isLocalMode ? LOCAL_URL : PROD_URL);
+const TARGET_URL =
+  normalizeHttpUrl(getCliUrlArg(process.argv)) ||
+  normalizeHttpUrl(process.env.ERGVIBE_URL) ||
+  (isLocalMode ? LOCAL_URL : '') ||
+  normalizeHttpUrl(runtimeConfig.defaultUrl) ||
+  PROD_URL;
+
+const TARGET_HOST = (() => {
+  try {
+    return new URL(TARGET_URL).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+})();
+
+const IS_PREVIEW_MODE =
+  runtimeConfig.channel === 'preview' ||
+  TARGET_URL.replace(/\/+$/, '') !== PROD_URL;
 
 // Enable Web Bluetooth natively inside ErgVibe Desktop.
 // IMPORTANT: Do NOT enable WebBluetoothNewPermissionsBackend in Electron!
@@ -225,6 +287,12 @@ function isAllowedInAppUrl(rawUrl) {
     const parsed = new URL(rawUrl);
     const host = parsed.hostname.toLowerCase();
     if (host === 'ergvibe.vercel.app' || host === 'localhost' || host === '127.0.0.1') return true;
+    // Allow ErgVibe Vercel preview deployments (dev / feature branches) for garage testing
+    if (parsed.protocol === 'https:' && VERCEL_PREVIEW_HOST_RE.test(host)) return true;
+    // Allow explicitly configured target host (e.g. custom preview URL via --url / ERGVIBE_URL / runtime-config.json)
+    if (TARGET_HOST && host === TARGET_HOST && (parsed.protocol === 'https:' || host === 'localhost' || host === '127.0.0.1')) {
+      return true;
+    }
     // Allow OAuth & Auth flows inside app window
     if (host.endsWith('.supabase.co')) return true;
     if (host === 'accounts.google.com' || host.endsWith('.google.com')) return true;
@@ -242,7 +310,7 @@ function createMainWindow() {
     height: 900,
     minWidth: 1024,
     minHeight: 680,
-    title: 'ErgVibe',
+    title: IS_PREVIEW_MODE ? 'ErgVibe [PREVIEW]' : 'ErgVibe',
     backgroundColor: '#09090b',
     icon: path.join(__dirname, 'build', 'icon.png'),
     autoHideMenuBar: true,
@@ -255,6 +323,17 @@ function createMainWindow() {
       backgroundThrottling: false
     }
   });
+
+  if (IS_PREVIEW_MODE) {
+    mainWindow.on('page-title-updated', (event, title) => {
+      event.preventDefault();
+      const base = String(title || 'ErgVibe').trim();
+      const tagged = base.includes('[PREVIEW]') ? base : `${base} [PREVIEW]`;
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.setTitle(tagged);
+      }
+    });
+  }
 
   // Minimal application menu (hidden by default; Alt shows it if needed for reload/devtools)
   const menu = Menu.buildFromTemplate([
@@ -555,7 +634,8 @@ ipcMain.handle('ergvibe:get-info', () => ({
   isDesktop: true,
   version: pkg.version,
   platform: process.platform,
-  targetUrl: TARGET_URL
+  targetUrl: TARGET_URL,
+  channel: IS_PREVIEW_MODE ? 'preview' : 'production'
 }));
 
 // Single-instance lock: prevent two ErgVibe windows fighting over BLE sensors

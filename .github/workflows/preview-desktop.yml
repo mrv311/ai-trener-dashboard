@@ -1,0 +1,115 @@
+name: Preview ErgVibe Desktop (Test Artifact Only)
+
+on:
+  push:
+    branches:
+      - dev
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/preview-desktop.yml'
+  pull_request:
+    branches:
+      - main
+      - dev
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/preview-desktop.yml'
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: 'Optional preview URL (leave empty to use DEV_PREVIEW_URL repo variable or default)'
+        required: false
+        type: string
+
+concurrency:
+  group: preview-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-preview-portable:
+    name: Build Windows Portable Preview
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+
+      - name: Configure preview runtime-config.json
+        id: cfg
+        shell: pwsh
+        env:
+          INPUT_URL: ${{ inputs.target_url }}
+          VAR_URL: ${{ vars.DEV_PREVIEW_URL }}
+        run: |
+          $url = if ($env:INPUT_URL -and $env:INPUT_URL.Trim()) {
+            $env:INPUT_URL.Trim()
+          } elseif ($env:VAR_URL -and $env:VAR_URL.Trim()) {
+            $env:VAR_URL.Trim()
+          } else {
+            ""
+          }
+          $cfgObj = @{
+            defaultUrl = $url
+            channel = "preview"
+          }
+          $cfgObj | ConvertTo-Json | Set-Content -Path "desktop/runtime-config.json" -Encoding utf8
+          echo "target_url=$url" >> $env:GITHUB_OUTPUT
+
+      - name: Build Windows Portable (.exe)
+        working-directory: desktop
+        run: npm run build:win:portable
+
+      - name: Prepare preview artifact
+        id: art
+        shell: pwsh
+        run: |
+          $pkg = Get-Content desktop/package.json -Raw | ConvertFrom-Json
+          $ver = $pkg.version
+          $shortSha = "${{ github.sha }}".Substring(0, 7)
+          $src = "desktop/release/ErgVibe-Portable-$ver.exe"
+          if (-not (Test-Path $src)) { throw "Missing $src" }
+          $outDir = "desktop/preview-artifact"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          $destName = "ErgVibe-Portable-preview-$ver-$shortSha.exe"
+          Copy-Item $src (Join-Path $outDir $destName)
+          echo "artifact_name=ErgVibe-Portable-preview-$ver-$shortSha" >> $env:GITHUB_OUTPUT
+          echo "file_name=$destName" >> $env:GITHUB_OUTPUT
+
+      - name: Upload test artifact (not a public release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.art.outputs.artifact_name }}
+          path: desktop/preview-artifact/*.exe
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Write test instructions summary
+        shell: pwsh
+        run: |
+          $url = "${{ steps.cfg.outputs.target_url }}"
+          $displayUrl = if ($url) { $url } else { "https://ergvibe.vercel.app (default — override with --url=https://...)" }
+          $summary = @(
+            "### ErgVibe Desktop Preview Build (Garage Test Artifact)"
+            "- **File:** ``${{ steps.art.outputs.file_name }}``"
+            "- **Default target URL:** ``$displayUrl``"
+            "- **Public release touched:** No (artifact-only build, retained 14 days)"
+            ""
+            "You can also override the URL anytime on Windows:"
+            "````powershell"
+            ".\${{ steps.art.outputs.file_name }} --url=https://ergvibe-git-dev-....vercel.app"
+            "````"
+          ) -join "`n"
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $summary
