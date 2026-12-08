@@ -250,6 +250,13 @@ const formatBleErrorMessage = (err, deviceLabel, isPowerMeter = false) => {
   );
 };
 
+const AUTO_PAUSE_STORAGE_KEY = 'ergvibe_auto_pause';
+const AUTO_PAUSE_DELAY_MS = 3000;
+const AUTO_PAUSE_POWER_THRESHOLD_W = 10;
+const AUTO_PAUSE_CADENCE_THRESHOLD_RPM = 10;
+const AUTO_PAUSE_CADENCE_FRESH_MS = 2000;
+const MANUAL_PAUSE_COOLDOWN_MS = 2500;
+
 export default function TrainerTab({
   profile,
   userId,
@@ -526,6 +533,39 @@ export default function TrainerTab({
   const halfPowerCounterRef = useRef(0);
   const loadedWorkoutKeyRef = useRef(null);
   const closeMiniHudRef = useRef(() => {});
+  const [autoPauseEnabled, setAutoPauseEnabled] = useState(() => {
+    try {
+      return localStorage.getItem(AUTO_PAUSE_STORAGE_KEY) !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const [isAutoPaused, setIsAutoPaused] = useState(false);
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
+  const lastPedalingAtRef = useRef(Date.now());
+  const manualPauseAtRef = useRef(0);
+
+  const toggleAutoPause = useCallback(() => {
+    const next = !autoPauseEnabled;
+    setAutoPauseEnabled(next);
+    try {
+      localStorage.setItem(AUTO_PAUSE_STORAGE_KEY, String(next));
+    } catch {
+      // ignore storage error
+    }
+    if (!next) {
+      setIsAutoPaused(false);
+    }
+    lastPedalingAtRef.current = Date.now();
+    showHudToast(
+      next ? coreTr('Auto-Pauza (3s) ON', 'Auto-Pause (3s) ON') : coreTr('Auto-Pauza OFF', 'Auto-Pause OFF'),
+      next
+        ? coreTr('Pauzira nakon 3s bez pedaliranja', 'Pauses after 3s without pedaling')
+        : coreTr('Ručno upravljanje pauzom', 'Manual pause control'),
+      next ? 'emerald' : 'indigo'
+    );
+  }, [autoPauseEnabled, showHudToast]);
 
   useEffect(() => {
     isPmConnectedRef.current = isPmConnected;
@@ -739,6 +779,7 @@ export default function TrainerTab({
         setStravaActivityUrl(null);
         setSaveStatus(null);
         setIsPlaying(false);
+        setIsAutoPaused(false);
         setAwaitingManualResume(false);
         setRecoveredSensors(null);
         setLastAutosaveTime(null);
@@ -834,6 +875,7 @@ export default function TrainerTab({
 
     // Reset svih lokalnih stanja trenažera
     setIsPlaying(false);
+    setIsAutoPaused(false);
     setElapsedTime(0);
     setSessionStartTime(null);
     setWorkoutHistory([]);
@@ -944,12 +986,105 @@ export default function TrainerTab({
   }, [elapsedTime, isPlaying, totalDuration]);
 
   useEffect(() => {
-    const anyPower = (isPmConnected ? effectivePmPower : 0) || (isPowerConnected ? currentPower : 0);
-    // Ne pokreći automatski ako je trening završen, modal otvoren ili čeka ručni "Nastavi" nakon oporavka (npr. kod buđenja pedala)
-    if (!isPlaying && !isFinished && !showStopPrompt && !summaryStats && !awaitingManualResume && anyPower > 15) {
+    const anyPower = Math.max(isPmConnected ? effectivePmPower : 0, isPowerConnected ? currentPower : 0);
+    const hasFreshCadence =
+      currentCadence > 20 &&
+      lastCadenceUpdateTimeRef.current > 0 &&
+      Date.now() - lastCadenceUpdateTimeRef.current <= AUTO_PAUSE_CADENCE_FRESH_MS;
+    const pedalTriggered = anyPower > 15 || (isAutoPaused && hasFreshCadence);
+    const inManualPauseCooldown =
+      !isAutoPaused &&
+      manualPauseAtRef.current > 0 &&
+      Date.now() - manualPauseAtRef.current < MANUAL_PAUSE_COOLDOWN_MS;
+
+    // Ne pokreći automatski ako je trening završen, modal otvoren, u kratkom cooldownu nakon ručne pauze ili čeka ručni "Nastavi" nakon oporavka
+    if (
+      !isPlaying &&
+      !isFinished &&
+      !showStopPrompt &&
+      !summaryStats &&
+      !awaitingManualResume &&
+      !inManualPauseCooldown &&
+      pedalTriggered
+    ) {
+      const wasAutoPaused = isAutoPaused;
+      lastPedalingAtRef.current = Date.now();
+      manualPauseAtRef.current = 0;
+      setIsAutoPaused(false);
       setIsPlaying(true);
+
+      if (wasAutoPaused) {
+        playBeep(880, 0.12);
+        showHudToast(
+          coreTr('Trening nastavljen', 'Workout resumed'),
+          coreTr('Auto-Pauza isključena', 'Auto-Pause resumed'),
+          'emerald'
+        );
+        setTimeout(() => {
+          if (controlMode === 'ERG' && dispatchErgTargetRef.current) {
+            dispatchErgTargetRef.current(true);
+          } else if (controlMode === 'RES' && dispatchResTargetRef.current) {
+            dispatchResTargetRef.current();
+          }
+        }, 100);
+      }
     }
-  }, [currentPower, effectivePmPower, isPlaying, isFinished, showStopPrompt, summaryStats, awaitingManualResume, isPowerConnected, isPmConnected]);
+  }, [
+    currentPower,
+    effectivePmPower,
+    currentCadence,
+    isPlaying,
+    isAutoPaused,
+    isFinished,
+    showStopPrompt,
+    summaryStats,
+    awaitingManualResume,
+    isPowerConnected,
+    isPmConnected,
+    controlMode,
+    showHudToast
+  ]);
+
+  // Auto-Pauza: automatski pauzira trening nakon 3 sekunde bez pedaliranja (samo kad je spojen trenažer ili PowerMeter)
+  useEffect(() => {
+    if (!isPlaying || !autoPauseEnabled || (!isPowerConnected && !isPmConnected) || isFinished || showStopPrompt || summaryStats) {
+      return;
+    }
+
+    lastPedalingAtRef.current = Date.now();
+
+    const timer = setInterval(() => {
+      const now = Date.now();
+      const s = stateRef.current;
+      const anyPower = Math.max(
+        s.isPmConnected ? s.effectivePmPower : 0,
+        s.isPowerConnected ? s.currentPower : 0
+      );
+
+      if (anyPower > AUTO_PAUSE_POWER_THRESHOLD_W) {
+        lastPedalingAtRef.current = now;
+        return;
+      }
+
+      const lastCadenceAt =
+        s.currentCadence > AUTO_PAUSE_CADENCE_THRESHOLD_RPM ? lastCadenceUpdateTimeRef.current : 0;
+      const lastActivityAt = Math.max(lastPedalingAtRef.current, lastCadenceAt);
+
+      if (now - lastActivityAt >= AUTO_PAUSE_DELAY_MS) {
+        setIsPlaying(false);
+        setIsAutoPaused(true);
+        pidController.reset();
+        playBeep(440, 0.16);
+        showHudToast(
+          coreTr('Auto-Pauza', 'Auto-Pause'),
+          coreTr('Zavrti pedale za nastavak treninga', 'Pedal to resume workout'),
+          'amber'
+        );
+      }
+    }, 500);
+
+    return () => clearInterval(timer);
+  }, [isPlaying, autoPauseEnabled, isPowerConnected, isPmConnected, isFinished, showStopPrompt, summaryStats, showHudToast]);
 
   // Automatsko nuliranje kadence nakon prestanka okretanja pedala (>3.5s bez impulsa)
   // i detekcija jednostranog PowerMetra koji šalje ~50% snage (npr. Assioma UNO bez uključenog BLE ×2)
@@ -2337,7 +2472,11 @@ export default function TrainerTab({
   const decreaseRes = () => shiftVirtualGear(-1);
 
   const handleStopClick = () => {
-    if (elapsedTime > 0) { setIsPlaying(false); setShowStopPrompt(true); }
+    if (elapsedTime > 0) {
+      setIsPlaying(false);
+      setIsAutoPaused(false);
+      setShowStopPrompt(true);
+    }
   };
 
   const confirmStop = () => { setShowStopPrompt(false); handleFinishWorkout(); };
@@ -2351,6 +2490,7 @@ export default function TrainerTab({
     const effectiveStartTime = override?.sessionStartTime ?? sessionStartTime;
 
     setIsPlaying(false);
+    setIsAutoPaused(false);
     setIsFinished(true);
     setAwaitingManualResume(false);
     setRecoveredSensors(null);
@@ -2847,6 +2987,9 @@ export default function TrainerTab({
   const handleManualResume = useCallback(() => {
     setAwaitingManualResume(false);
     setRecoveredSensors(null);
+    lastPedalingAtRef.current = Date.now();
+    manualPauseAtRef.current = 0;
+    setIsAutoPaused(false);
     setIsPlaying(true);
     playBeep(980, 0.14);
     showHudToast(coreTr('Trening nastavljen!', 'Workout resumed!'), formatTime(autosaveStateRef.current.elapsedTime), 'emerald');
@@ -2864,7 +3007,15 @@ export default function TrainerTab({
       handleManualResume();
       return;
     }
-    setIsPlaying(prev => !prev);
+    const next = !isPlayingRef.current;
+    if (next) {
+      manualPauseAtRef.current = 0;
+      lastPedalingAtRef.current = Date.now();
+    } else {
+      manualPauseAtRef.current = Date.now();
+    }
+    setIsAutoPaused(false);
+    setIsPlaying(next);
   }, [handleManualResume]);
 
   // 6. Obrada zahtjeva za oporavak sesije (iz WorkoutRecoveryModal u App.jsx)
@@ -2906,6 +3057,7 @@ export default function TrainerTab({
     setStravaActivityUrl(null);
     setSaveStatus(null);
     setIsPlaying(false);
+    setIsAutoPaused(false);
 
     const pwrArray = restoredHistory.map((h) => h.power);
     if (pwrArray.length > 0) {
@@ -3073,6 +3225,7 @@ export default function TrainerTab({
 
   const miniHudProps = {
     isPlaying,
+    isAutoPaused,
     isFinished,
     summaryStats,
     displayPower,
@@ -4468,6 +4621,28 @@ export default function TrainerTab({
 
           <button
             type="button"
+            onClick={toggleAutoPause}
+            title={
+              autoPauseEnabled
+                ? tr('Auto-Pauza uključena: automatski pauzira nakon 3s bez pedaliranja i nastavlja kad opet zakreneš pedale (klikni za isključivanje)', 'Auto-Pause ON: pauses automatically after 3s without pedaling and resumes when you pedal again (click to disable)')
+                : tr('Auto-Pauza isključena (klikni za uključivanje pauziranja nakon 3s bez pedaliranja)', 'Auto-Pause OFF (click to enable auto-pause after 3s without pedaling)')
+            }
+            className={`flex items-center gap-1.5 px-2 py-1.5 md:py-2 short:py-1 rounded-lg border font-mono text-[11px] font-bold uppercase tracking-wider transition-all ${
+              isAutoPaused && !isPlaying
+                ? 'bg-amber-500/20 text-amber-300 border-amber-400/55 shadow-[0_0_12px_rgba(245,158,11,0.25)] animate-pulse'
+                : autoPauseEnabled
+                ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/15'
+                : 'bg-zinc-950 hover:bg-zinc-900 text-zinc-500 hover:text-zinc-300 border-zinc-800'
+            }`}
+          >
+            <Pause className="w-3 h-3 shrink-0" fill="currentColor" />
+            <span className="hidden lg:inline">
+              {autoPauseEnabled ? tr('Auto 3s', 'Auto 3s') : tr('Auto OFF', 'Auto OFF')}
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={openBleDiagnosticModal}
             title={tr('BLE Dijagnostika, povijest grešaka i rezervno traženje Assioma pedala', 'BLE Diagnostics, error history & fallback scan for Assioma pedals')}
             className={`flex items-center gap-1.5 px-2 py-1.5 md:py-2 short:py-1 rounded-lg border font-mono text-[11px] font-bold uppercase tracking-wider transition-all ${
@@ -5277,9 +5452,17 @@ export default function TrainerTab({
                 className={`w-10 h-10 md:w-12 md:h-11 short:w-10 short:h-8 rounded-lg flex items-center justify-center transition-all shrink-0 ${
                   isPlaying
                     ? 'bg-zinc-800 border border-zinc-700 hover:bg-zinc-700 text-volt-400'
+                    : isAutoPaused
+                    ? 'bg-amber-400 hover:bg-amber-300 text-zinc-950 ring-2 ring-amber-400/60 shadow-[0_0_16px_rgba(245,158,11,0.4)]'
                     : 'bg-volt-400 hover:bg-volt-300 text-zinc-950 shadow-volt-glow'
                 }`}
-                title={awaitingManualResume ? tr('Nastavi oporavljeni trening (Space)', 'Resume recovered workout (Space)') : tr('Pokreni / Pauziraj (Space)', 'Start / Pause (Space)')}
+                title={
+                  awaitingManualResume
+                    ? tr('Nastavi oporavljeni trening (Space)', 'Resume recovered workout (Space)')
+                    : isAutoPaused
+                    ? tr('Auto-Pauza aktivna — zavrti pedale ili klikni za nastavak (Space)', 'Auto-Paused — resume pedaling or click to continue (Space)')
+                    : tr('Pokreni / Pauziraj (Space)', 'Start / Pause (Space)')
+                }
               >
                 {isPlaying ? <Pause className="w-4 h-4 md:w-5 md:h-5 short:w-4 short:h-4" fill="currentColor" /> : <Play className="w-4 h-4 md:w-5 md:h-5 short:w-4 short:h-4 ml-0.5" fill="currentColor" />}
               </button>
@@ -5292,8 +5475,14 @@ export default function TrainerTab({
               </button>
             </div>
             <div className="text-center sm:text-left">
-              <div className="text-[9px] md:text-[10px] short:text-[9px] font-mono font-bold text-zinc-500 uppercase tracking-[0.18em] mb-0.5 short:mb-0">
-                {tr('AKTIVNI BLOK', 'ACTIVE BLOCK')} · {currentStepIndex + 1}/{workoutRecipe.length}
+              <div className="text-[9px] md:text-[10px] short:text-[9px] font-mono font-bold text-zinc-500 uppercase tracking-[0.18em] mb-0.5 short:mb-0 flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                <span>{tr('AKTIVNI BLOK', 'ACTIVE BLOCK')} · {currentStepIndex + 1}/{workoutRecipe.length}</span>
+                {isAutoPaused && !isPlaying && (
+                  <span className="inline-flex items-center gap-1 text-amber-300 bg-amber-500/15 border border-amber-400/40 px-1.5 py-0.5 rounded tracking-[0.12em] animate-pulse">
+                    <Pause className="w-2.5 h-2.5" fill="currentColor" />
+                    {tr('AUTO-PAUZA · ZAVRTI PEDALE', 'AUTO-PAUSED · PEDAL TO RESUME')}
+                  </span>
+                )}
               </div>
               <div className="text-sm md:text-lg lg:text-xl short:text-base font-display font-bold text-zinc-100 flex flex-wrap items-center justify-center sm:justify-start gap-1.5 md:gap-2 leading-none">
                 <span className="uppercase tracking-wide">{displayStepName(currentStep.name)}</span>
