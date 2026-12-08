@@ -256,6 +256,7 @@ const AUTO_PAUSE_POWER_THRESHOLD_W = 10;
 const AUTO_PAUSE_CADENCE_THRESHOLD_RPM = 10;
 const AUTO_PAUSE_CADENCE_FRESH_MS = 2000;
 const MANUAL_PAUSE_COOLDOWN_MS = 2500;
+const EXTEND_PROMPT_AUTO_FINISH_SEC = 15;
 
 export default function TrainerTab({
   profile,
@@ -487,6 +488,9 @@ export default function TrainerTab({
   const [workoutHistory, setWorkoutHistory] = useState([]);
   const [isFinished, setIsFinished] = useState(false);
   const [showStopPrompt, setShowStopPrompt] = useState(false);
+  const [showExtendPrompt, setShowExtendPrompt] = useState(false);
+  const [extendCountdown, setExtendCountdown] = useState(EXTEND_PROMPT_AUTO_FINISH_SEC);
+  const handleFinishWorkoutRef = useRef(null);
   const [summaryStats, setSummaryStats] = useState(null);
   const [intervalsUploadStatus, setIntervalsUploadStatus] = useState(null); // null | 'uploading' | 'uploaded' | 'error'
   const [intervalsUploadError, setIntervalsUploadError] = useState(null);
@@ -772,6 +776,7 @@ export default function TrainerTab({
         historyRef.current = [];
         setIsFinished(false);
         setShowStopPrompt(false);
+        setShowExtendPrompt(false);
         setIntervalsUploadStatus(null);
         setIntervalsUploadError(null);
         setStravaUploadStatus(null);
@@ -882,6 +887,7 @@ export default function TrainerTab({
     historyRef.current = [];
     setIsFinished(false);
     setShowStopPrompt(false);
+    setShowExtendPrompt(false);
     setSummaryStats(null);
     setIntervalsUploadStatus(null);
     setIntervalsUploadError(null);
@@ -980,10 +986,39 @@ export default function TrainerTab({
   }, [isPlaying, totalDuration]);
 
   useEffect(() => {
-    if (isPlaying && elapsedTime >= totalDuration) {
-      handleFinishWorkout();
+    if (isPlaying && elapsedTime >= totalDuration && !isFinished && !showExtendPrompt && !showStopPrompt) {
+      setIsPlaying(false);
+      setIsAutoPaused(false);
+      setExtendCountdown(EXTEND_PROMPT_AUTO_FINISH_SEC);
+      setShowExtendPrompt(true);
+      playBeep(980, 0.16);
+      closeMiniHudRef.current();
     }
-  }, [elapsedTime, isPlaying, totalDuration]);
+  }, [elapsedTime, isPlaying, totalDuration, isFinished, showExtendPrompt, showStopPrompt]);
+
+  // 15s automatsko odbrojavanje na Extend prozoru (ako korisnik već siđe s bicikla, samo spremi trening)
+  useEffect(() => {
+    if (!showExtendPrompt || isFinished) return;
+    const timer = setInterval(() => {
+      setExtendCountdown((prev) => {
+        if (prev <= 1) {
+          clearInterval(timer);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [showExtendPrompt, isFinished]);
+
+  useEffect(() => {
+    if (showExtendPrompt && !isFinished && extendCountdown <= 0) {
+      setShowExtendPrompt(false);
+      if (handleFinishWorkoutRef.current) {
+        handleFinishWorkoutRef.current();
+      }
+    }
+  }, [showExtendPrompt, isFinished, extendCountdown]);
 
   useEffect(() => {
     const anyPower = Math.max(isPmConnected ? effectivePmPower : 0, isPowerConnected ? currentPower : 0);
@@ -1002,6 +1037,7 @@ export default function TrainerTab({
       !isPlaying &&
       !isFinished &&
       !showStopPrompt &&
+      !showExtendPrompt &&
       !summaryStats &&
       !awaitingManualResume &&
       !inManualPauseCooldown &&
@@ -1037,6 +1073,7 @@ export default function TrainerTab({
     isAutoPaused,
     isFinished,
     showStopPrompt,
+    showExtendPrompt,
     summaryStats,
     awaitingManualResume,
     isPowerConnected,
@@ -1047,7 +1084,7 @@ export default function TrainerTab({
 
   // Auto-Pauza: automatski pauzira trening nakon 3 sekunde bez pedaliranja (samo kad je spojen trenažer ili PowerMeter)
   useEffect(() => {
-    if (!isPlaying || !autoPauseEnabled || (!isPowerConnected && !isPmConnected) || isFinished || showStopPrompt || summaryStats) {
+    if (!isPlaying || !autoPauseEnabled || (!isPowerConnected && !isPmConnected) || isFinished || showStopPrompt || showExtendPrompt || summaryStats) {
       return;
     }
 
@@ -1084,7 +1121,7 @@ export default function TrainerTab({
     }, 500);
 
     return () => clearInterval(timer);
-  }, [isPlaying, autoPauseEnabled, isPowerConnected, isPmConnected, isFinished, showStopPrompt, summaryStats, showHudToast]);
+  }, [isPlaying, autoPauseEnabled, isPowerConnected, isPmConnected, isFinished, showStopPrompt, showExtendPrompt, summaryStats, showHudToast]);
 
   // Automatsko nuliranje kadence nakon prestanka okretanja pedala (>3.5s bez impulsa)
   // i detekcija jednostranog PowerMetra koji šalje ~50% snage (npr. Assioma UNO bez uključenog BLE ×2)
@@ -2475,6 +2512,7 @@ export default function TrainerTab({
     if (elapsedTime > 0) {
       setIsPlaying(false);
       setIsAutoPaused(false);
+      setShowExtendPrompt(false);
       setShowStopPrompt(true);
     }
   };
@@ -2491,6 +2529,7 @@ export default function TrainerTab({
 
     setIsPlaying(false);
     setIsAutoPaused(false);
+    setShowExtendPrompt(false);
     setIsFinished(true);
     setAwaitingManualResume(false);
     setRecoveredSensors(null);
@@ -2796,6 +2835,55 @@ export default function TrainerTab({
     autosaveDirtyRef.current = true;
   };
 
+  handleFinishWorkoutRef.current = handleFinishWorkout;
+
+  const extendCooldownPct = useMemo(() => {
+    const lastStep = workoutRecipe[workoutRecipe.length - 1];
+    const lastPct = Number(lastStep?.power) || 50;
+    if (lastPct >= 40 && lastPct <= 55) return Math.round(lastPct);
+    return 50;
+  }, [workoutRecipe]);
+
+  const extendCooldownWatts = Math.round((extendCooldownPct / 100) * ftpValue * (ergIntensity / 100));
+
+  const handleExtendAfterFinish = useCallback((minutes = 5) => {
+    const safeMinutes = Math.max(1, Math.round(Number(minutes) || 5));
+    setWorkoutRecipe(prev => [
+      ...prev,
+      {
+        name: coreTr('Produženo hlađenje', 'Extended Cooldown'),
+        duration: safeMinutes * 60,
+        power: extendCooldownPct
+      }
+    ]);
+    autosaveDirtyRef.current = true;
+    lastPedalingAtRef.current = Date.now();
+    manualPauseAtRef.current = 0;
+    setShowExtendPrompt(false);
+    setIsAutoPaused(false);
+    setIsPlaying(true);
+    playBeep(880, 0.12);
+    showHudToast(
+      coreTr(`Produženo hlađenje +${safeMinutes} min`, `Extended Cooldown +${safeMinutes} min`),
+      `${extendCooldownPct}% FTP · ${extendCooldownWatts}W`,
+      'emerald'
+    );
+    setTimeout(() => {
+      if (controlMode === 'ERG' && dispatchErgTargetRef.current) {
+        dispatchErgTargetRef.current(true);
+      } else if (controlMode === 'RES' && dispatchResTargetRef.current) {
+        dispatchResTargetRef.current();
+      }
+    }, 100);
+  }, [extendCooldownPct, extendCooldownWatts, controlMode, showHudToast]);
+
+  const handleConfirmFinishFromExtend = useCallback(() => {
+    setShowExtendPrompt(false);
+    if (handleFinishWorkoutRef.current) {
+      handleFinishWorkoutRef.current();
+    }
+  }, []);
+
   // --- CRASH RECOVERY & LOKALNI AUTOSAVE ("Crna kutija" treninga) ---
   // Pamti sve senzore koji su bili spojeni u ovoj sesiji (ostaje zapamćeno i ako trenažer izgubi struju trenutak prije PC-a)
   useEffect(() => {
@@ -3050,6 +3138,7 @@ export default function TrainerTab({
     }
     setPowerMatchEnabled(Boolean(snap.powerMatchEnabled));
     setShowStopPrompt(false);
+    setShowExtendPrompt(false);
     setIntervalsUploadStatus(null);
     setIntervalsUploadError(null);
     setStravaUploadStatus(null);
@@ -3106,6 +3195,7 @@ export default function TrainerTab({
   const clickActionRef = useRef({
     controlMode,
     showStopPrompt,
+    showExtendPrompt,
     isFinished,
     handleSkip,
     togglePlayPause,
@@ -3117,13 +3207,14 @@ export default function TrainerTab({
     clickActionRef.current = {
       controlMode,
       showStopPrompt,
+      showExtendPrompt,
       isFinished,
       handleSkip,
       togglePlayPause,
       shiftVirtualGear,
       showHudToast
     };
-  }, [controlMode, showStopPrompt, isFinished, handleSkip, togglePlayPause, shiftVirtualGear, showHudToast]);
+  }, [controlMode, showStopPrompt, showExtendPrompt, isFinished, handleSkip, togglePlayPause, shiftVirtualGear, showHudToast]);
 
   useEffect(() => {
     const controller = zwiftClickRef.current;
@@ -3144,7 +3235,7 @@ export default function TrainerTab({
 
     controller.onButtonDown = (dir) => {
       const ctx = clickActionRef.current;
-      if (ctx.showStopPrompt || ctx.isFinished) return;
+      if (ctx.showStopPrompt || ctx.showExtendPrompt || ctx.isFinished) return;
 
       clearHoldTimers();
 
@@ -3193,7 +3284,7 @@ export default function TrainerTab({
       const wasLongPress = ergLongPressFiredRef.current;
       clearHoldTimers();
 
-      if (ctx.showStopPrompt || ctx.isFinished) return;
+      if (ctx.showStopPrompt || ctx.showExtendPrompt || ctx.isFinished) return;
 
       if (ctx.controlMode === 'ERG' && !wasLongPress) {
         if (dir === 'up') {
@@ -3283,6 +3374,7 @@ export default function TrainerTab({
   const obcActionRef = useRef({
     controlMode,
     showStopPrompt,
+    showExtendPrompt,
     isFinished,
     handleSkip,
     handlePreviousInterval,
@@ -3297,6 +3389,7 @@ export default function TrainerTab({
     obcActionRef.current = {
       controlMode,
       showStopPrompt,
+      showExtendPrompt,
       isFinished,
       handleSkip,
       handlePreviousInterval,
@@ -3306,7 +3399,7 @@ export default function TrainerTab({
       showHudToast,
       toggleMiniHud: miniHud.toggleMiniHud
     };
-  }, [controlMode, showStopPrompt, isFinished, handleSkip, handlePreviousInterval, togglePlayPause, shiftVirtualGear, setVirtualGearDirect, showHudToast, miniHud.toggleMiniHud]);
+  }, [controlMode, showStopPrompt, showExtendPrompt, isFinished, handleSkip, handlePreviousInterval, togglePlayPause, shiftVirtualGear, setVirtualGearDirect, showHudToast, miniHud.toggleMiniHud]);
 
   useEffect(() => {
     const controller = obcRef.current;
@@ -3340,7 +3433,7 @@ export default function TrainerTab({
 
     controller.onButtonDown = (buttonId, state) => {
       const ctx = obcActionRef.current;
-      if (ctx.showStopPrompt || ctx.isFinished) return;
+      if (ctx.showStopPrompt || ctx.showExtendPrompt || ctx.isFinished) return;
 
       clearObcHoldTimers();
 
@@ -3461,7 +3554,7 @@ export default function TrainerTab({
 
     controller.onAnalogChange = (buttonId, state) => {
       const ctx = obcActionRef.current;
-      if (ctx.showStopPrompt || ctx.isFinished) return;
+      if (ctx.showStopPrompt || ctx.showExtendPrompt || ctx.isFinished) return;
       if (buttonId === OBC_BUTTON.GEAR_SET && state >= 1) {
         ctx.setVirtualGearDirect(state, 'OBC');
         controller.sendHaptic(OBC_HAPTIC_PATTERN.SHORT, 2, 0x55);
@@ -3600,7 +3693,7 @@ export default function TrainerTab({
         return;
       }
 
-      if (showStopPrompt || isFinished) return;
+      if (showStopPrompt || showExtendPrompt || isFinished) return;
 
       if (e.code === 'Space') {
         e.preventDefault();
@@ -3631,7 +3724,7 @@ export default function TrainerTab({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [desktopBlePicker.open, fullscreenBleModal, showBleLogModal, showStopPrompt, isFinished, controlMode, handleSkip, togglePlayPause, shiftVirtualGear, toggleFullscreen, miniHud.toggleMiniHud, miniHud.isDesktopMiniHud, miniHud.closeMiniHud]);
+  }, [desktopBlePicker.open, fullscreenBleModal, showBleLogModal, showStopPrompt, showExtendPrompt, isFinished, controlMode, handleSkip, togglePlayPause, shiftVirtualGear, toggleFullscreen, miniHud.toggleMiniHud, miniHud.isDesktopMiniHud, miniHud.closeMiniHud]);
 
   const hasRecentBleError = useMemo(() => {
     const cutoff = Date.now() - 30 * 60 * 1000;
@@ -4317,6 +4410,15 @@ export default function TrainerTab({
 
       <TrainerModals
         showStopPrompt={showStopPrompt}
+        showExtendPrompt={showExtendPrompt}
+        extendCountdown={extendCountdown}
+        extendCountdownMax={EXTEND_PROMPT_AUTO_FINISH_SEC}
+        extendCooldownPct={extendCooldownPct}
+        extendCooldownWatts={extendCooldownWatts}
+        elapsedTime={elapsedTime}
+        liveMetrics={liveMetrics}
+        onExtendAfterFinish={handleExtendAfterFinish}
+        onConfirmFinishFromExtend={handleConfirmFinishFromExtend}
         isFinished={isFinished}
         confirmStop={confirmStop}
         cancelStop={cancelStop}

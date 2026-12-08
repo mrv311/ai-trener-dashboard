@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Square, Award, CheckCircle2, Download, Route, Gauge, Loader2, AlertCircle, Clock, RefreshCw, Image as ImageIcon, ExternalLink, UploadCloud } from 'lucide-react';
+import { Square, Award, CheckCircle2, Download, Route, Gauge, Loader2, AlertCircle, Clock, RefreshCw, Image as ImageIcon, ExternalLink, UploadCloud, Plus } from 'lucide-react';
 import WorkoutAIAnalysisPanel from '../ai/WorkoutAIAnalysisPanel';
 import RideCardModal from '../RideCardModal';
 import { useI18n } from '../../i18n/I18nContext';
@@ -17,6 +17,15 @@ const formatDurationClock = (totalSeconds) => {
 
 export default function TrainerModals({
   showStopPrompt,
+  showExtendPrompt = false,
+  extendCountdown = 15,
+  extendCountdownMax = 15,
+  extendCooldownPct = 50,
+  extendCooldownWatts = 100,
+  elapsedTime = 0,
+  liveMetrics = null,
+  onExtendAfterFinish,
+  onConfirmFinishFromExtend,
   isFinished,
   confirmStop,
   cancelStop,
@@ -122,6 +131,99 @@ export default function TrainerModals({
                 {tr('Ne, nastavi vožnju', 'No, keep riding')}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: Kraj treninga — produžiti hlađenje ili završiti (TrainerRoad stil) */}
+      {showExtendPrompt && !isFinished && !showStopPrompt && (
+        <div className="fixed inset-0 z-[105] bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 md:p-6 animate-in zoom-in-95 duration-200">
+          <div className="carbon-panel rounded-2xl p-6 md:p-7 short:p-5 max-w-md w-full shadow-2xl flex flex-col items-center text-center border border-volt-400/25">
+            <div className="bg-volt-400/10 border border-volt-400/30 p-3.5 short:p-2.5 rounded-xl mb-3">
+              <Award className="w-8 h-8 md:w-9 md:h-9 text-volt-400" />
+            </div>
+            <span className="text-[10px] font-mono font-bold uppercase tracking-[0.22em] text-volt-400">
+              {tr('TRENING ZAVRŠEN', 'WORKOUT COMPLETE')}
+            </span>
+            <h2 className="text-xl md:text-2xl font-display font-bold text-zinc-100 uppercase tracking-wide mt-1 mb-1.5">
+              {workoutFromCalendar ? workoutFromCalendar.title : tr('Slobodna Vožnja', 'Free Ride')}
+            </h2>
+            <p className="text-zinc-400 text-xs md:text-sm mb-4">
+              {tr(
+                'Želiš li dodati lagano hlađenje u isti trening ili odmah završiti i spremiti?',
+                'Want to extend with an easy cooldown in the same ride, or finish and save now?'
+              )}
+            </p>
+
+            {/* Mini pregled dosadašnje sesije */}
+            <div className="grid grid-cols-3 gap-2 w-full mb-5 bg-zinc-950/80 border border-zinc-800/90 rounded-xl p-2.5 font-mono telemetry-num">
+              <div className="flex flex-col items-center">
+                <span className="text-[9px] uppercase tracking-widest text-zinc-500">{tr('VRIJEME', 'TIME')}</span>
+                <span className="text-sm md:text-base font-bold text-zinc-100">{formatDurationClock(elapsedTime)}</span>
+              </div>
+              <div className="flex flex-col items-center border-x border-zinc-800/80">
+                <span className="text-[9px] uppercase tracking-widest text-zinc-500">NP</span>
+                <span className="text-sm md:text-base font-bold text-volt-400">{liveMetrics?.np || 0} W</span>
+              </div>
+              <div className="flex flex-col items-center">
+                <span className="text-[9px] uppercase tracking-widest text-zinc-500">TSS</span>
+                <span className="text-sm md:text-base font-bold text-zinc-100">{liveMetrics?.tss || 0}</span>
+              </div>
+            </div>
+
+            {/* Opcije produžetka (+5 min / +10 min) */}
+            <div className="grid grid-cols-2 gap-2.5 w-full mb-3">
+              <button
+                type="button"
+                onClick={() => onExtendAfterFinish && onExtendAfterFinish(5)}
+                className="flex flex-col items-center justify-center py-3 px-3 rounded-xl bg-volt-400/12 hover:bg-volt-400/20 border border-volt-400/40 text-volt-300 transition-all active:scale-[0.98]"
+              >
+                <span className="flex items-center gap-1 text-base md:text-lg font-display font-bold uppercase tracking-wide text-volt-300">
+                  <Plus className="w-4 h-4" /> 5 min
+                </span>
+                <span className="text-[10px] font-mono text-zinc-400 mt-0.5">
+                  {tr('Hlađenje', 'Cooldown')} · {extendCooldownPct}% ({extendCooldownWatts}W)
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onExtendAfterFinish && onExtendAfterFinish(10)}
+                className="flex flex-col items-center justify-center py-3 px-3 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 transition-all active:scale-[0.98]"
+              >
+                <span className="flex items-center gap-1 text-base md:text-lg font-display font-bold uppercase tracking-wide text-emerald-300">
+                  <Plus className="w-4 h-4" /> 10 min
+                </span>
+                <span className="text-[10px] font-mono text-zinc-400 mt-0.5">
+                  {tr('Hlađenje', 'Cooldown')} · {extendCooldownPct}% ({extendCooldownWatts}W)
+                </span>
+              </button>
+            </div>
+
+            {/* Završi i spremi s vizualnim odbrojavanjem */}
+            <button
+              type="button"
+              onClick={onConfirmFinishFromExtend}
+              className="relative overflow-hidden w-full py-3.5 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-100 font-bold border border-zinc-700/90 transition-colors flex items-center justify-center gap-2"
+            >
+              <CheckCircle2 className="w-4 h-4 text-volt-400 shrink-0" />
+              <span>{tr('Završi i spremi', 'Finish & save')}</span>
+              <span className="text-xs font-mono telemetry-num text-zinc-400 bg-zinc-950/90 border border-zinc-800 px-1.5 py-0.5 rounded">
+                {extendCountdown}s
+              </span>
+              <div
+                className="absolute bottom-0 left-0 h-1 bg-volt-400/80 transition-all duration-1000 ease-linear"
+                style={{ width: `${Math.max(0, Math.min(100, (extendCountdown / Math.max(1, extendCountdownMax)) * 100))}%` }}
+              />
+            </button>
+
+            <p className="text-[11px] font-mono text-zinc-500 mt-2.5">
+              {tr(
+                'Automatsko spremanje za {sec} s ako ne odabereš produžetak.',
+                'Auto-saving in {sec}s if you do not extend.',
+                { sec: extendCountdown }
+              )}
+            </p>
           </div>
         </div>
       )}
