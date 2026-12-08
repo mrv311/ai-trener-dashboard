@@ -13,7 +13,7 @@ import ProfileTab from './components/ProfileTab';
 import ConnectionsTab from './components/ConnectionsTab';
 import LibraryTab from './components/LibraryTab';
 import AICoachTab from './components/AICoachTab';
-import AuthPage from './components/AuthPage';
+import LandingPage from './components/LandingPage';
 import AuthModal from './components/AuthModal';
 import OnboardingModal from './components/OnboardingModal';
 import WorkoutRecoveryModal from './components/trainer/WorkoutRecoveryModal';
@@ -758,7 +758,7 @@ export default function App() {
   if (!session && !isGuest) {
     return (
       <>
-        <AuthPage
+        <LandingPage
           onGuestLogin={() => setIsGuest(true)}
           authNotice={authNotice}
           onClearNotice={() => setAuthNotice(null)}
