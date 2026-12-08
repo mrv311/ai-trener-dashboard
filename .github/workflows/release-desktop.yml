@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag matching desktop/package.json version (e.g. 1.1.1)'
+        description: 'Release tag matching desktop/package.json version (e.g. 1.1.2)'
         required: true
         type: string
 
@@ -20,6 +20,36 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify release safety guards
+        id: meta
+        shell: pwsh
+        run: |
+          $pkg = Get-Content desktop/package.json -Raw | ConvertFrom-Json
+          $cfg = Get-Content desktop/runtime-config.json -Raw | ConvertFrom-Json
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}".Trim() } else { "${{ github.ref_name }}".Trim() }
+          if (-not $tag) { $tag = $pkg.version }
+
+          if ($tag -ne $pkg.version) {
+            throw "Release tag '$tag' does not match desktop/package.json version '$($pkg.version)'. Update desktop/package.json first."
+          }
+
+          if ($cfg.channel -ne "production" -or ($cfg.defaultUrl -and $cfg.defaultUrl.Trim() -ne "")) {
+            throw "desktop/runtime-config.json must be in production mode with empty defaultUrl before releasing."
+          }
+
+          if ("${{ github.event_name }}" -eq "push") {
+            git fetch origin main
+            git merge-base --is-ancestor HEAD origin/main
+            if ($LASTEXITCODE -ne 0) {
+              throw "Tagged commit is NOT on origin/main! Merge into main via Pull Request before creating a release tag."
+            }
+          }
+
+          echo "version=$($pkg.version)" >> $env:GITHUB_OUTPUT
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -36,16 +66,6 @@ jobs:
         working-directory: desktop
         run: npm run build:win
 
-      - name: Determine release version
-        id: meta
-        shell: pwsh
-        run: |
-          $pkg = Get-Content desktop/package.json -Raw | ConvertFrom-Json
-          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
-          if (-not $tag) { $tag = $pkg.version }
-          echo "version=$($pkg.version)" >> $env:GITHUB_OUTPUT
-          echo "tag=$tag" >> $env:GITHUB_OUTPUT
-
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -58,21 +78,31 @@ jobs:
           if (-not (Test-Path $setup)) { throw "Missing $setup" }
           if (-not (Test-Path $portable)) { throw "Missing $portable" }
 
-          $notes = @(
+          $generatedBody = ""
+          try {
+            $generatedBody = gh api "repos/${{ github.repository }}/releases/generate-notes" -f tag_name="$tag" --jq .body 2>$null
+          } catch {
+            $generatedBody = ""
+          }
+
+          $header = @(
             "## ErgVibe Desktop v$ver (Windows x64)"
             ""
-            "### What's New / Fixed"
-            "- **Fixed Web Bluetooth crash on sensor connect** (removed unsupported ``WebBluetoothNewPermissionsBackend`` Electron switch)."
-            "- **Native Desktop Auto-BLE** via ``select-bluetooth-device`` matching by hardware BLE MAC address and device name (persistent across restarts, zero picker popups)."
-            "- Synchronous manual BLE scan handoff so clicking any sensor button immediately yields background Auto-BLE."
-            ""
+          )
+          $changelogSection = if ($generatedBody -and $generatedBody.Trim()) {
+            @($generatedBody.Trim(), "")
+          } else {
+            @("Desktop release v$ver built from ``main``.", "")
+          }
+          $downloadSection = @(
             "## Download (Windows 10 / 11 x64 — No Admin Rights Required)"
             "- **Installer (``ErgVibe-Setup-$ver.exe``)** — recommended; installs per-user without admin privileges and creates Desktop & Start Menu shortcuts."
             "- **Portable (``ErgVibe-Portable-$ver.exe``)** — no installation needed; copy to a USB drive or garage PC and double-click to run."
             ""
             "*Windows SmartScreen note: On first launch after downloading from GitHub, Windows may show a SmartScreen prompt because this open-source build does not use a paid code-signing certificate. Click **More info -> Run anyway**.*"
-          ) -join "`n"
+          )
 
+          $notes = ($header + $changelogSection + $downloadSection) -join "`n"
           $notesFile = Join-Path $env:RUNNER_TEMP "release-notes.md"
           Set-Content -Path $notesFile -Value $notes -Encoding utf8
 

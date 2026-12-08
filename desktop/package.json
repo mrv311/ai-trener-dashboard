@@ -8,7 +8,8 @@
   "scripts": {
     "start": "electron .",
     "start:local": "electron . --local",
-    "build:win": "electron-builder --win"
+    "build:win": "electron-builder --win",
+    "build:win:portable": "electron-builder --win portable"
   },
   "devDependencies": {
     "electron": "^35.2.0",
@@ -25,6 +26,7 @@
       "main.js",
       "preload.js",
       "offline.html",
+      "runtime-config.json",
       "build/icon.png",
       "package.json"
     ],
