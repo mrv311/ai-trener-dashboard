@@ -10,8 +10,8 @@
   <!-- Mid-inner cog ring -->
   <circle cx="50" cy="50" r="21" stroke="#cfd3dc" stroke-width="4.5" stroke-dasharray="8.2 2.8" transform="rotate(-12 50 50)"/>
   <!-- Signature Acid Volt teeth (upper-right quadrant, matching original ErgVibe mark) -->
-  <path d="M 65.8 27.5 A 27.5 27.5 0 0 1 77.2 46.2" stroke="#a3e635" stroke-width="5.2" stroke-dasharray="11.2 2.8"/>
-  <path d="M 62.1 32.8 A 21 21 0 0 1 70.8 47.1" stroke="#a3e635" stroke-width="5.2" stroke-dasharray="8.2 2.6"/>
+  <path d="M 65.8 27.5 A 27.5 27.5 0 0 1 77.2 46.2" stroke="#d6b26e" stroke-width="5.2" stroke-dasharray="11.2 2.8"/>
+  <path d="M 62.1 32.8 A 21 21 0 0 1 70.8 47.1" stroke="#d6b26e" stroke-width="5.2" stroke-dasharray="8.2 2.6"/>
   <!-- Inner bearing race with 2 gaps -->
   <circle cx="50" cy="50" r="13.5" stroke="#f4f5f8" stroke-width="4.5" stroke-dasharray="37.5 4.9" transform="rotate(-42 50 50)"/>
 </svg>

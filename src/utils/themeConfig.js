@@ -3,22 +3,22 @@
  */
 export const UI_THEMES = [
   {
-    id: 'volt',
-    name: 'Carbon & Acid Volt',
+    id: 'titanium',
+    name: 'Titanium Champagne',
     tag: 'ZADANO',
     tagEn: 'DEFAULT',
+    desc: 'Topla prigušena titanijumsko-zlatna nijansa — profinjena i ugodna za svakodnevni rad bez umora očiju.',
+    descEn: 'Warm muted titanium gold — refined and easy on the eyes for long sessions.',
+    swatch: '#d6b26e'
+  },
+  {
+    id: 'volt',
+    name: 'Carbon & Acid Volt',
+    tag: 'VOLT',
+    tagEn: 'VOLT',
     desc: 'Fluorescentna trkaća zelena maksimalnog kontrasta na karbonskoj podlozi.',
     descEn: 'High-contrast fluorescent racing volt on a carbon-dark telemetry canvas.',
     swatch: '#a3e635'
-  },
-  {
-    id: 'titanium',
-    name: 'Titanium Champagne',
-    tag: 'PROFINJENO',
-    tagEn: 'REFINED',
-    desc: 'Topla prigušena titanijumsko-zlatna nijansa — ugodna za svakodnevni rad bez umora očiju.',
-    descEn: 'Warm muted titanium gold — easy on the eyes for long analysis sessions.',
-    swatch: '#d6b26e'
   },
   {
     id: 'emerald',

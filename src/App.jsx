@@ -80,8 +80,22 @@ export default function App() {
     'sidebarCollapsed',
     typeof window !== 'undefined' ? window.innerWidth <= 1380 : false
   );
-  const [uiTheme, setUiTheme] = useLocalStorage('ergvibe_ui_theme', 'volt');
+  const [uiTheme, setUiTheme] = useLocalStorage('ergvibe_ui_theme', 'titanium');
   const [uiQuietGlow, setUiQuietGlow] = useLocalStorage('ergvibe_ui_quiet_glow', false);
+
+  // Jednokratna migracija zadanog akcenta s bivšeg kiselog 'volt' na mirni 'titanium'
+  // (korisnici i dalje mogu ručno vratiti 'volt' ili bilo koju drugu temu u Profilu)
+  useEffect(() => {
+    try {
+      if (!window.localStorage.getItem('ergvibe_theme_default_v2')) {
+        window.localStorage.setItem('ergvibe_theme_default_v2', '1');
+        if (uiTheme === 'volt') {
+          setUiTheme('titanium');
+        }
+      }
+    } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [isTrainerPlaying, setIsTrainerPlaying] = useState(false);
   const [isTrainerFullscreen, setIsTrainerFullscreen] = useState(false);
   const [hasMountedAiCoach, setHasMountedAiCoach] = useState(false);
@@ -380,7 +394,7 @@ export default function App() {
 
   // Primijeni odabranu temu akcenta i razinu sjaja na <html>
   useEffect(() => {
-    const active = VALID_UI_THEME_IDS.includes(uiTheme) ? uiTheme : 'volt';
+    const active = VALID_UI_THEME_IDS.includes(uiTheme) ? uiTheme : 'titanium';
     document.documentElement.setAttribute('data-theme', active);
     document.documentElement.setAttribute('data-glow', uiQuietGlow ? 'quiet' : 'vivid');
   }, [uiTheme, uiQuietGlow]);

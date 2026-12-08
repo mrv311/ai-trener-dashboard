@@ -23,7 +23,7 @@ export default function ProfileTab({
   onOpenAuthModal,
   onOpenOnboarding,
   onNavigateToCalendar,
-  uiTheme = 'volt',
+  uiTheme = 'titanium',
   setUiTheme,
   uiQuietGlow = false,
   setUiQuietGlow
@@ -326,7 +326,7 @@ export default function ProfileTab({
               <span>{tr('Boja Telemetrije (Vizualni Identitet)', 'Telemetry Accent Theme')}</span>
             </div>
             <span className="font-mono text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded bg-zinc-950 text-zinc-400 border border-zinc-800">
-              {tr('AKTIVNO:', 'ACTIVE:')} {UI_THEMES.find(t => t.id === uiTheme)?.name || 'Carbon & Acid Volt'}
+              {tr('AKTIVNO:', 'ACTIVE:')} {UI_THEMES.find(t => t.id === uiTheme)?.name || 'Titanium Champagne'}
             </span>
           </div>
 

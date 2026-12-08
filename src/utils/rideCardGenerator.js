@@ -8,19 +8,19 @@ export const RIDE_CARD_HEIGHT = 900;
  */
 export function getActiveThemeAccentHex() {
   if (typeof document !== 'undefined') {
-    const themeId = document.documentElement.getAttribute('data-theme') || 'volt';
+    const themeId = document.documentElement.getAttribute('data-theme') || 'titanium';
     const match = UI_THEMES.find((t) => t.id === themeId);
     if (match?.swatch) return match.swatch;
   }
-  return '#a3e635';
+  return '#d6b26e';
 }
 
 function hexToRgba(hex, alpha) {
-  const clean = String(hex || '#a3e635').replace('#', '');
+  const clean = String(hex || '#d6b26e').replace('#', '');
   const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
-  const r = parseInt(full.slice(0, 2), 16) || 163;
-  const g = parseInt(full.slice(2, 4), 16) || 230;
-  const b = parseInt(full.slice(4, 6), 16) || 53;
+  const r = parseInt(full.slice(0, 2), 16) || 214;
+  const g = parseInt(full.slice(2, 4), 16) || 178;
+  const b = parseInt(full.slice(4, 6), 16) || 110;
   return `rgba(${r},${g},${b},${alpha})`;
 }
 

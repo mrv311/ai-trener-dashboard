@@ -14,24 +14,24 @@
   }
 
   :root,
-  [data-theme="volt"] {
-    /* Smjer A (Zadano): Carbon & Acid Volt — usklađeno s logotipom kazete */
-    --accent-300: 190 242 100; /* #bef264 */
-    --accent-400: 163 230 53;  /* #a3e635 */
-    --accent-500: 132 204 22;  /* #84cc16 */
-    --accent-600: 101 163 13;  /* #65a30d */
-    --accent-950: 26 46 5;     /* #1a2e05 */
-    --accent-hex: #a3e635;
-  }
-
   [data-theme="titanium"] {
-    /* Titanium Champagne: topla prigušena titanijumsko-zlatna nijansa */
+    /* Zadano: Titanium Champagne — topla prigušena titanijumsko-zlatna nijansa */
     --accent-300: 237 212 154; /* #edd49a */
     --accent-400: 214 178 110; /* #d6b26e */
     --accent-500: 186 149 82;  /* #ba9552 */
     --accent-600: 152 117 57;  /* #987539 */
     --accent-950: 42 32 14;    /* #2a200e */
     --accent-hex: #d6b26e;
+  }
+
+  [data-theme="volt"] {
+    /* Carbon & Acid Volt — fluorescentna trkaća zelena */
+    --accent-300: 190 242 100; /* #bef264 */
+    --accent-400: 163 230 53;  /* #a3e635 */
+    --accent-500: 132 204 22;  /* #84cc16 */
+    --accent-600: 101 163 13;  /* #65a30d */
+    --accent-950: 26 46 5;     /* #1a2e05 */
+    --accent-hex: #a3e635;
   }
 
   [data-theme="emerald"] {
