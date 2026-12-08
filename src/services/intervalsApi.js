@@ -464,6 +464,33 @@ export const uploadActivityToIntervals = async (intervalsId, intervalsKey, fitUi
   return res.json().catch(() => ({}));
 };
 
+/**
+ * Trajno briše aktivnost na Intervals.icu
+ * DELETE /api/v1/activity/{activityId}
+ */
+export const deleteActivityFromIntervals = async (intervalsKey, activityId) => {
+  const cleanKey = String(intervalsKey || '').trim();
+  const cleanActId = String(activityId || '').replace(/^act-/, '').trim();
+  if (!cleanKey || !cleanActId) return { deleted: false };
+
+  const headers = getAuthHeaders(cleanKey);
+  const url = `https://intervals.icu/api/v1/activity/${encodeURIComponent(cleanActId)}`;
+
+  const res = await fetch(url, {
+    method: 'DELETE',
+    headers
+  });
+
+  if (res.status === 404) {
+    return { deleted: true, alreadyGone: true };
+  }
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(tr(`Greška pri brisanju aktivnosti na Intervals.icu (${res.status}): ${errText}`, `Failed to delete Intervals.icu activity (${res.status}): ${errText}`));
+  }
+  return { deleted: true };
+};
+
 const sleepMs = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 /**

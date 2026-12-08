@@ -8,7 +8,7 @@ import { exportToTCX, exportToFIT, buildFitUint8Array } from '../utils/exportUti
 import { calculateDistanceStream } from '../utils/virtualDistance';
 import { parseIntervalsCode, flattenStructuredSteps, resolveStepPowerPct } from '../utils/workoutParser';
 import { getWorkoutSportKind } from '../utils/sportTypes';
-import { uploadActivityToIntervals } from '../services/intervalsApi';
+import { uploadActivityToIntervals, deleteActivityFromIntervals } from '../services/intervalsApi';
 import { uploadFitToStrava } from '../services/stravaService';
 import { supabase } from '../services/supabaseClient';
 import {
@@ -989,14 +989,21 @@ export default function TrainerTab({
             .eq('started_at', saved.startedAtIso);
         }
       }
+      // 4. Ako je aktivnost upravo poslana na Intervals.icu, obriši je i tamo
+      if (saved?.intervalsActivityId && intervalsKey) {
+        await deleteActivityFromIntervals(intervalsKey, saved.intervalsActivityId).catch((icuErr) => {
+          console.warn('[TrainerTab] Upozorenje pri brisanju s Intervals.icu:', icuErr);
+        });
+      }
     } catch (e) {
-      console.error('[TrainerTab] Greška pri brisanju odbačene sesije iz Supabase:', e);
+      console.error('[TrainerTab] Greška pri brisanju odbačene sesije:', e);
     } finally {
       window.dispatchEvent(new CustomEvent('supabase-activity-saved'));
+      window.dispatchEvent(new CustomEvent('activity-title-updated', { detail: { activityId: 'refresh', newTitle: '' } }));
       handleCloseWorkout();
       if (onActiveSessionPersisted) onActiveSessionPersisted();
     }
-  }, [isDiscardingFinished, userId, handleCloseWorkout, onActiveSessionPersisted]);
+  }, [isDiscardingFinished, userId, intervalsKey, handleCloseWorkout, onActiveSessionPersisted]);
 
   // Inicijalizacija Web Workera za precizno mjerenje vremena (zaobilazi pozadinsko usporavanje taba)
   useEffect(() => {
@@ -2865,6 +2872,7 @@ export default function TrainerTab({
     lastSavedSessionRef.current = {
       localId,
       supabaseId: null,
+      intervalsActivityId: null,
       startedAtIso: startedAt.toISOString(),
       completedLevelRecordId
     };
@@ -2913,10 +2921,11 @@ export default function TrainerTab({
         });
     }
 
-    // 3. Opcionalni automatski .FIT upload na Intervals.icu i/ili Stravu
-    const shouldUploadIntervals = Boolean(intervalsId && intervalsKey && effectiveHistory.length > 0);
+    // 3. Opcionalni automatski .FIT upload na Intervals.icu i/ili Stravu (preskoči prazne 0W/0HR/0RPM demo vožnje bez senzora!)
+    const hasRealTelemetry = avgPower > 0 || avgHr > 0 || avgCadence > 0;
+    const shouldUploadIntervals = Boolean(intervalsId && intervalsKey && effectiveHistory.length > 0 && hasRealTelemetry);
     const isStravaConnected = Boolean(stravaConnection?.accessToken || stravaConnection?.refreshToken);
-    const shouldAutoUploadStrava = Boolean(isStravaConnected && stravaConnection?.autoSync !== false && effectiveHistory.length > 0);
+    const shouldAutoUploadStrava = Boolean(isStravaConnected && stravaConnection?.autoSync !== false && effectiveHistory.length > 0 && hasRealTelemetry);
 
     let sharedBuiltFit = null;
     if (shouldUploadIntervals || shouldAutoUploadStrava) {
@@ -2932,7 +2941,10 @@ export default function TrainerTab({
       setIntervalsUploadError(null);
       if (sharedBuiltFit && sharedBuiltFit.uint8) {
         uploadActivityToIntervals(intervalsId, intervalsKey, sharedBuiltFit.uint8, workoutTitle)
-          .then(() => {
+          .then((uploaded) => {
+            if (uploaded?.id != null && lastSavedSessionRef.current?.localId === localId) {
+              lastSavedSessionRef.current.intervalsActivityId = String(uploaded.id);
+            }
             setIntervalsUploadStatus('uploaded');
           })
           .catch((upErr) => {

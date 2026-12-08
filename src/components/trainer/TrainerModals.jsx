@@ -652,8 +652,8 @@ export default function TrainerModals({
               <div className="mt-5 w-full rounded-xl bg-rose-500/10 border border-rose-500/35 p-3.5 flex flex-col gap-2.5 shrink-0">
                 <p className="text-xs text-rose-200 font-semibold">
                   {tr(
-                    'Obrisati ovu sesiju iz ErgVibe kalendara? (Ako je već poslana na Intervals.icu/Stravu, tamo ostaje dok je ručno ne ukloniš.)',
-                    'Delete this session from your ErgVibe calendar? (If already uploaded to Intervals.icu/Strava, remove it there separately.)'
+                    'Obrisati ovu sesiju iz ErgVibe kalendara i s Intervals.icu? (Ako je poslana na Stravu, tamo je ukloni ručno.)',
+                    'Delete this session from both ErgVibe and Intervals.icu? (If uploaded to Strava, remove it there separately.)'
                   )}
                 </p>
                 <div className="grid grid-cols-2 gap-2">
