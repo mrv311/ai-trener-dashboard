@@ -150,3 +150,13 @@
     font-feature-settings: "tnum" 1, "zero" 1;
   }
 }
+
+@keyframes interval-summary-drain {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+

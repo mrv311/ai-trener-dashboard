@@ -491,6 +491,19 @@ export default function TrainerTab({
   const [showExtendPrompt, setShowExtendPrompt] = useState(false);
   const [extendCountdown, setExtendCountdown] = useState(EXTEND_PROMPT_AUTO_FINISH_SEC);
   const handleFinishWorkoutRef = useRef(null);
+  const [intervalSummary, setIntervalSummary] = useState(null);
+  const intervalSummaryTimerRef = useRef(null);
+  const prevStepIndexRef = useRef(0);
+  const suppressNextIntervalSummaryRef = useRef(false);
+
+  const dismissIntervalSummary = useCallback(() => {
+    if (intervalSummaryTimerRef.current) {
+      clearTimeout(intervalSummaryTimerRef.current);
+      intervalSummaryTimerRef.current = null;
+    }
+    setIntervalSummary(null);
+  }, []);
+
   const [summaryStats, setSummaryStats] = useState(null);
   const [intervalsUploadStatus, setIntervalsUploadStatus] = useState(null); // null | 'uploading' | 'uploaded' | 'error'
   const [intervalsUploadError, setIntervalsUploadError] = useState(null);
@@ -687,6 +700,7 @@ export default function TrainerTab({
   // Čišćenje BLE konekcija pri unmount-u komponente
   useEffect(() => {
     return () => {
+      if (intervalSummaryTimerRef.current) clearTimeout(intervalSummaryTimerRef.current);
       disconnectAllSensors();
     };
   }, [disconnectAllSensors]);
@@ -777,6 +791,9 @@ export default function TrainerTab({
         setIsFinished(false);
         setShowStopPrompt(false);
         setShowExtendPrompt(false);
+        dismissIntervalSummary();
+        prevStepIndexRef.current = 0;
+        suppressNextIntervalSummaryRef.current = true;
         setIntervalsUploadStatus(null);
         setIntervalsUploadError(null);
         setStravaUploadStatus(null);
@@ -888,6 +905,9 @@ export default function TrainerTab({
     setIsFinished(false);
     setShowStopPrompt(false);
     setShowExtendPrompt(false);
+    dismissIntervalSummary();
+    prevStepIndexRef.current = 0;
+    suppressNextIntervalSummaryRef.current = true;
     setSummaryStats(null);
     setIntervalsUploadStatus(null);
     setIntervalsUploadError(null);
@@ -989,12 +1009,13 @@ export default function TrainerTab({
     if (isPlaying && elapsedTime >= totalDuration && !isFinished && !showExtendPrompt && !showStopPrompt) {
       setIsPlaying(false);
       setIsAutoPaused(false);
+      dismissIntervalSummary();
       setExtendCountdown(EXTEND_PROMPT_AUTO_FINISH_SEC);
       setShowExtendPrompt(true);
       playBeep(980, 0.16);
       closeMiniHudRef.current();
     }
-  }, [elapsedTime, isPlaying, totalDuration, isFinished, showExtendPrompt, showStopPrompt]);
+  }, [elapsedTime, isPlaying, totalDuration, isFinished, showExtendPrompt, showStopPrompt, dismissIntervalSummary]);
 
   // 15s automatsko odbrojavanje na Extend prozoru (ako korisnik već siđe s bicikla, samo spremi trening)
   useEffect(() => {
@@ -1195,6 +1216,131 @@ export default function TrainerTab({
 
   const minTargetWatts = Math.round(((currentStep.powerMin || currentStep.power || 50) / 100) * ftpValue * (ergIntensity / 100));
   const maxTargetWatts = Math.round(((currentStep.powerMax || currentStep.power || 50) / 100) * ftpValue * (ergIntensity / 100));
+
+  // Sažetak odrađenog intervala (TrainerRoad stil) pri prirodnom prijelazu na sljedeći blok
+  useEffect(() => {
+    const prevIdx = prevStepIndexRef.current;
+    prevStepIndexRef.current = currentStepIndex;
+
+    if (suppressNextIntervalSummaryRef.current) {
+      suppressNextIntervalSummaryRef.current = false;
+      return;
+    }
+
+    if (
+      !isPlaying ||
+      isFinished ||
+      showExtendPrompt ||
+      showStopPrompt ||
+      currentStepIndex !== prevIdx + 1 ||
+      prevIdx < 0 ||
+      prevIdx >= workoutRecipe.length
+    ) {
+      return;
+    }
+
+    const completedStep = workoutRecipe[prevIdx];
+    if (!completedStep) return;
+
+    const durationSec = Number(completedStep.duration) || 0;
+    // Pametni filter za guste intervale (npr. 30/15s i rampe):
+    // - blokovi < 20s (15s pauze, kratki ramp koraci): ne prikazuj
+    // - blokovi 20–44s (npr. 30s radni u 30/15s): prikaži samo radne (>=75% FTP) na 5s
+    // - blokovi >= 45s: prikaži punih 8s
+    if (durationSec < 20) return;
+    const stepPowerPct = Number(completedStep.power) || 50;
+    if (durationSec < 45 && stepPowerPct < 75) return;
+    const displayMs = durationSec < 45 ? 5000 : 8000;
+
+    let stepStart = 0;
+    for (let i = 0; i < prevIdx; i += 1) {
+      stepStart += Number(workoutRecipe[i]?.duration) || 0;
+    }
+    const stepEnd = stepStart + durationSec;
+
+    const samples = (historyRef.current || []).filter((h) =>
+      stepStart === 0 ? h.time >= 0 && h.time <= stepEnd : h.time > stepStart && h.time <= stepEnd
+    );
+    const minSamples = Math.min(10, Math.max(5, Math.floor(durationSec * 0.4)));
+    if (samples.length < minSamples) return;
+
+    const avgPower = Math.round(
+      samples.reduce((sum, s) => sum + (Number(s.power) || 0), 0) / samples.length
+    );
+
+    const hrSamples = samples.filter((s) => Number(s.hr) > 35);
+    const avgHr = hrSamples.length
+      ? Math.round(hrSamples.reduce((sum, s) => sum + Number(s.hr), 0) / hrSamples.length)
+      : 0;
+
+    const cadSamples = samples.filter((s) => Number(s.cadence) > 0);
+    const avgCadence = cadSamples.length
+      ? Math.round(cadSamples.reduce((sum, s) => sum + Number(s.cadence), 0) / cadSamples.length)
+      : 0;
+
+    const completedIsRange = !!(
+      completedStep.isRange &&
+      !completedStep.ramp &&
+      completedStep.powerMin &&
+      completedStep.powerMax &&
+      completedStep.powerMin !== completedStep.powerMax
+    );
+    const scale = ergIntensity / 100;
+    const targetMinW = Math.round(((completedStep.powerMin || stepPowerPct) / 100) * ftpValue * scale);
+    const targetMaxW = Math.round(((completedStep.powerMax || stepPowerPct) / 100) * ftpValue * scale);
+    const targetPower = completedIsRange
+      ? Math.round((targetMinW + targetMaxW) / 2)
+      : Math.round((stepPowerPct / 100) * ftpValue * scale);
+    const targetLabel = completedIsRange ? `${targetMinW}–${targetMaxW}W` : `${targetPower}W`;
+
+    const deltaWatts = avgPower - targetPower;
+    const compliancePct = targetPower > 0 ? Math.round((avgPower / targetPower) * 100) : 100;
+
+    let accuracyTone = 'volt';
+    if (completedIsRange) {
+      if (avgPower >= targetMinW - 5 && avgPower <= targetMaxW + 5) {
+        accuracyTone = 'volt';
+      } else if (avgPower >= targetMinW - 18 && avgPower <= targetMaxW + 18) {
+        accuracyTone = 'amber';
+      } else {
+        accuracyTone = 'rose';
+      }
+    } else {
+      const absDelta = Math.abs(deltaWatts);
+      if (absDelta <= Math.max(8, targetPower * 0.05)) {
+        accuracyTone = 'volt';
+      } else if (absDelta <= Math.max(20, targetPower * 0.12)) {
+        accuracyTone = 'amber';
+      } else {
+        accuracyTone = 'rose';
+      }
+    }
+
+    if (intervalSummaryTimerRef.current) {
+      clearTimeout(intervalSummaryTimerRef.current);
+    }
+
+    setIntervalSummary({
+      id: Date.now(),
+      stepNumber: prevIdx + 1,
+      name: completedStep.name || '',
+      durationSec,
+      avgPower,
+      targetPower,
+      targetLabel,
+      deltaWatts,
+      compliancePct,
+      avgHr,
+      avgCadence,
+      accuracyTone,
+      displayMs
+    });
+
+    intervalSummaryTimerRef.current = setTimeout(() => {
+      setIntervalSummary(null);
+      intervalSummaryTimerRef.current = null;
+    }, displayMs);
+  }, [currentStepIndex, isPlaying, isFinished, showExtendPrompt, showStopPrompt, workoutRecipe, ftpValue, ergIntensity]);
 
   const nextStepWattsLabel = useMemo(() => {
     const nextStep = currentStepIndex < workoutRecipe.length - 1 ? workoutRecipe[currentStepIndex + 1] : null;
@@ -2513,6 +2659,7 @@ export default function TrainerTab({
       setIsPlaying(false);
       setIsAutoPaused(false);
       setShowExtendPrompt(false);
+      dismissIntervalSummary();
       setShowStopPrompt(true);
     }
   };
@@ -2530,6 +2677,7 @@ export default function TrainerTab({
     setIsPlaying(false);
     setIsAutoPaused(false);
     setShowExtendPrompt(false);
+    dismissIntervalSummary();
     setIsFinished(true);
     setAwaitingManualResume(false);
     setRecoveredSensors(null);
@@ -2794,6 +2942,8 @@ export default function TrainerTab({
   }, [stravaConnection, onUpdateStravaConnection, workoutHistory, profile?.weight, workoutFromCalendar, sessionStartTime]);
 
   const handleSkip = () => {
+    suppressNextIntervalSummaryRef.current = true;
+    dismissIntervalSummary();
     let accumulatedToNext = 0;
     for (let i = 0; i <= currentStepIndex; i++) accumulatedToNext += workoutRecipe[i].duration;
     if (currentStepIndex < workoutRecipe.length - 1) {
@@ -2810,6 +2960,8 @@ export default function TrainerTab({
 
   const handlePreviousInterval = () => {
     if (!workoutRecipe.length) return;
+    suppressNextIntervalSummaryRef.current = true;
+    dismissIntervalSummary();
     let stepStart = 0;
     for (let i = 0; i < currentStepIndex; i++) {
       stepStart += workoutRecipe[i].duration;
@@ -3139,6 +3291,8 @@ export default function TrainerTab({
     setPowerMatchEnabled(Boolean(snap.powerMatchEnabled));
     setShowStopPrompt(false);
     setShowExtendPrompt(false);
+    dismissIntervalSummary();
+    suppressNextIntervalSummaryRef.current = true;
     setIntervalsUploadStatus(null);
     setIntervalsUploadError(null);
     setStravaUploadStatus(null);
@@ -5613,15 +5767,133 @@ export default function TrainerTab({
           </div>
         </div>
 
-        <TrainerGraph
-          workoutRecipe={workoutRecipe}
-          workoutHistory={workoutHistory}
-          totalDuration={totalDuration}
-          progressPercent={progressPercent}
-          profile={profile}
-          ergIntensity={ergIntensity}
-          currentStepIndex={currentStepIndex}
-        />
+        <div className="relative flex-1 flex flex-col min-h-0">
+          <TrainerGraph
+            workoutRecipe={workoutRecipe}
+            workoutHistory={workoutHistory}
+            totalDuration={totalDuration}
+            progressPercent={progressPercent}
+            profile={profile}
+            ergIntensity={ergIntensity}
+            currentStepIndex={currentStepIndex}
+          />
+
+          {/* PLUTAJUĆI SAŽETAK ODRAĐENOG INTERVALA (TrainerRoad stil) */}
+          {intervalSummary && !isFinished && !showExtendPrompt && !showStopPrompt && (
+            <div className="absolute inset-x-2 md:inset-x-4 top-1/2 -translate-y-1/2 z-30 flex justify-center pointer-events-none">
+              <div
+                key={intervalSummary.id}
+                className={`pointer-events-auto relative overflow-hidden w-full max-w-xl rounded-xl bg-zinc-950/92 backdrop-blur-md border shadow-[0_14px_42px_rgba(0,0,0,0.78)] px-3.5 py-2.5 md:px-4 md:py-3 short:py-2 animate-in fade-in slide-in-from-bottom-2 duration-300 ${
+                  intervalSummary.accuracyTone === 'volt'
+                    ? 'border-volt-400/45 shadow-[0_0_24px_rgba(var(--accent-400),0.16)]'
+                    : intervalSummary.accuracyTone === 'amber'
+                    ? 'border-amber-400/45 shadow-[0_0_24px_rgba(245,158,11,0.16)]'
+                    : 'border-rose-500/45 shadow-[0_0_24px_rgba(244,63,94,0.16)]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 mb-1.5 short:mb-1">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        intervalSummary.accuracyTone === 'volt'
+                          ? 'bg-volt-400 shadow-[0_0_8px_rgba(var(--accent-400),0.9)]'
+                          : intervalSummary.accuracyTone === 'amber'
+                          ? 'bg-amber-400'
+                          : 'bg-rose-400'
+                      }`}
+                    />
+                    <span className="text-[10px] font-mono font-bold uppercase tracking-[0.16em] text-zinc-400 shrink-0">
+                      {tr('ODRAĐEN BLOK', 'INTERVAL COMPLETE')} #{intervalSummary.stepNumber}
+                    </span>
+                    <span className="text-xs md:text-sm font-display font-bold uppercase tracking-wide text-zinc-100 truncate">
+                      {displayStepName(intervalSummary.name)}
+                    </span>
+                    <span className="hidden sm:inline text-[10px] font-mono telemetry-num text-zinc-400 bg-zinc-900 border border-zinc-800 px-1.5 py-0.5 rounded shrink-0">
+                      {formatTime(intervalSummary.durationSec)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span
+                      className={`text-[10px] font-mono font-bold telemetry-num px-1.5 py-0.5 rounded border ${
+                        intervalSummary.accuracyTone === 'volt'
+                          ? 'bg-volt-400/15 text-volt-300 border-volt-400/35'
+                          : intervalSummary.accuracyTone === 'amber'
+                          ? 'bg-amber-500/15 text-amber-300 border-amber-400/35'
+                          : 'bg-rose-500/15 text-rose-300 border-rose-500/35'
+                      }`}
+                    >
+                      {intervalSummary.compliancePct}% · {intervalSummary.deltaWatts > 0 ? `+${intervalSummary.deltaWatts}W` : `${intervalSummary.deltaWatts}W`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={dismissIntervalSummary}
+                      title={tr('Zatvori sažetak', 'Dismiss summary')}
+                      className="p-0.5 rounded text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 transition-colors"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 md:gap-5 font-mono telemetry-num">
+                  <div className="flex items-baseline gap-2 min-w-0">
+                    <span className="text-[10px] uppercase tracking-widest text-zinc-500">{tr('SNAGA', 'POWER')}</span>
+                    <span
+                      className={`text-xl md:text-2xl short:text-lg font-display font-bold leading-none ${
+                        intervalSummary.accuracyTone === 'volt'
+                          ? 'text-volt-400'
+                          : intervalSummary.accuracyTone === 'amber'
+                          ? 'text-amber-300'
+                          : 'text-rose-400'
+                      }`}
+                    >
+                      {intervalSummary.avgPower}
+                      <span className="text-xs font-mono text-zinc-400 ml-0.5">W</span>
+                    </span>
+                    <span className="text-[11px] text-zinc-500 truncate">
+                      / {tr('cilj', 'tgt')} {intervalSummary.targetLabel}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-3 md:gap-4 shrink-0">
+                    {intervalSummary.avgHr > 0 && (
+                      <div className="flex items-baseline gap-1.5">
+                        <Heart className="w-3 h-3 text-rose-400 self-center shrink-0" />
+                        <span className="text-lg md:text-xl short:text-base font-display font-bold text-rose-300 leading-none">
+                          {intervalSummary.avgHr}
+                        </span>
+                        <span className="text-[10px] text-zinc-500">BPM</span>
+                      </div>
+                    )}
+                    {intervalSummary.avgCadence > 0 && (
+                      <div className="flex items-baseline gap-1.5">
+                        <Zap className="w-3 h-3 text-volt-400 self-center shrink-0" />
+                        <span className="text-lg md:text-xl short:text-base font-display font-bold text-zinc-100 leading-none">
+                          {intervalSummary.avgCadence}
+                        </span>
+                        <span className="text-[10px] text-zinc-500">RPM</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div
+                  className={`absolute bottom-0 left-0 right-0 h-0.5 origin-left ${
+                    intervalSummary.accuracyTone === 'volt'
+                      ? 'bg-volt-400/80'
+                      : intervalSummary.accuracyTone === 'amber'
+                      ? 'bg-amber-400/80'
+                      : 'bg-rose-400/80'
+                  }`}
+                  style={{
+                    animation: `interval-summary-drain ${intervalSummary.displayMs}ms linear forwards`
+                  }}
+                />
+              </div>
+            </div>
+          )}
+        </div>
 
         <div className="flex justify-between items-center px-3 md:px-4 py-1.5 md:py-2 short:py-1 bg-zinc-950 rounded-b-lg border-x border-b border-zinc-800 shrink-0">
           <div className="text-[10px] md:text-xs short:text-[10px] font-mono font-bold uppercase tracking-widest text-zinc-500 flex items-baseline gap-2">
