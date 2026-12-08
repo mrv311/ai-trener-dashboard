@@ -842,75 +842,69 @@ export default function AICoachTab({
     <div className="w-full max-w-7xl mx-auto flex-1 min-h-0 h-full flex flex-col gap-2.5 md:gap-3 short:md:gap-2 animate-in fade-in overflow-hidden px-1 md:px-2 pt-1 pb-1">
       {/* GORNJI HEADER + SUB-NAVIGATION */}
       <div className="carbon-panel rounded-xl p-3 md:px-4 md:py-3 short:p-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 short:gap-2 shrink-0">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-volt-400/15 border border-volt-400/40 text-volt-400 flex items-center justify-center shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-lg bg-zinc-950 border border-zinc-800 text-volt-400 flex items-center justify-center shrink-0">
             <Bot className="w-5 h-5" />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-lg md:text-xl font-display font-bold uppercase tracking-wide text-zinc-100">
-                {tr('ErgVibe AI Trener', 'ErgVibe AI Coach')}
+              <h2 className="text-base md:text-lg font-sans font-semibold tracking-tight text-zinc-100">
+                {tr('AI Trener', 'AI Coach')}
               </h2>
-              <span className={`font-mono text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded border flex items-center gap-1.5 ${
-                geminiStatus.configured
-                  ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
-                  : 'bg-amber-500/10 text-amber-400 border-amber-500/25'
-              }`}>
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">
                 <span className={`w-1.5 h-1.5 rounded-full ${geminiStatus.configured ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-                {geminiStatus.configured ? 'GEMINI ONLINE' : tr('KLJUČ NEDOSTAJE', 'API KEY MISSING')}
+                <span className="font-mono text-zinc-300">FTP {ftp}W</span>
+                {histStats && (
+                  <>
+                    <span className="text-zinc-700">·</span>
+                    <span>{tr('{count} vožnji', '{count} rides', { count: histStats.totalWorkouts })}</span>
+                  </>
+                )}
               </span>
-              <span className="font-mono telemetry-num text-[10px] font-bold px-2 py-0.5 rounded bg-zinc-950 text-volt-400 border border-zinc-800">
-                FTP {ftp}W{Number(profile?.weight) > 0 ? ` · ${(ftp / Number(profile.weight)).toFixed(2)} W/kg` : ''}
-              </span>
-              {histStats && (
-                <span className="font-mono telemetry-num text-[10px] font-bold px-2 py-0.5 rounded bg-zinc-950 text-zinc-300 border border-zinc-800">
-                  {tr('{count} VOŽNJI U MEMORIJI', '{count} RIDES IN MEMORY', { count: histStats.totalWorkouts })}
-                </span>
-              )}
             </div>
-            <p className="text-xs text-zinc-400 mt-0.5">
+            <p className="text-xs text-zinc-400 mt-0.5 truncate">
               {tr(
-                'Osobni biciklistički fiziolog s uvidom u vaše odrađene treninge, trenersku literaturu i kalendar',
-                'Personal cycling physiologist with insight into your completed rides, coaching literature, and calendar'
+                'Osobni biciklistički fiziolog s uvidom u tvoje treninge, literaturu i kalendar',
+                'Personal cycling physiologist with insight into your rides, coaching literature, and calendar'
               )}
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex bg-zinc-950 p-1 rounded-lg border border-zinc-800">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex bg-zinc-950 p-0.5 rounded-lg border border-zinc-800/90">
             <button
               type="button"
               onClick={() => setSubTab('chat')}
-              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-display font-bold uppercase tracking-wider transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                 subTab === 'chat'
-                  ? 'bg-volt-400 text-zinc-950 shadow-volt-glow'
+                  ? 'bg-zinc-800 text-zinc-100 shadow-sm'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              <MessageSquare className="w-3.5 h-3.5" /> {tr('Konzultacije', 'Coach Chat')}
+              <MessageSquare className={`w-3.5 h-3.5 ${subTab === 'chat' ? 'text-volt-400' : 'text-zinc-500'}`} /> {tr('Konzultacije', 'Coach Chat')}
             </button>
             <button
               type="button"
               onClick={() => setSubTab('planner')}
-              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-display font-bold uppercase tracking-wider transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                 subTab === 'planner'
-                  ? 'bg-volt-400 text-zinc-950 shadow-volt-glow'
+                  ? 'bg-zinc-800 text-zinc-100 shadow-sm'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              <ClipboardList className="w-3.5 h-3.5" /> {tr('Planer', 'Planner')}
+              <ClipboardList className={`w-3.5 h-3.5 ${subTab === 'planner' ? 'text-volt-400' : 'text-zinc-500'}`} /> {tr('Planer', 'Planner')}
             </button>
             <button
               type="button"
               onClick={() => setSubTab('knowledge')}
-              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-display font-bold uppercase tracking-wider transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                 subTab === 'knowledge'
-                  ? 'bg-volt-400 text-zinc-950 shadow-volt-glow'
+                  ? 'bg-zinc-800 text-zinc-100 shadow-sm'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              <BookOpen className="w-3.5 h-3.5" /> {tr('Baza & Povijest', 'Knowledge & History')}
+              <BookOpen className={`w-3.5 h-3.5 ${subTab === 'knowledge' ? 'text-volt-400' : 'text-zinc-500'}`} /> {tr('Baza & Povijest', 'Knowledge & History')}
             </button>
           </div>
 
@@ -918,14 +912,14 @@ export default function AICoachTab({
             value={selectedModel}
             onChange={(e) => setSelectedModel(e.target.value)}
             title={tr('Odaberi Gemini model', 'Select Gemini model')}
-            className="bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 font-mono text-xs font-bold text-zinc-300 focus:border-volt-400 outline-none"
+            className="bg-zinc-950 border border-zinc-800 rounded-lg px-2.5 py-1.5 font-mono text-[11px] font-medium text-zinc-300 focus:border-zinc-600 outline-none"
           >
-            <option value="gemini-3.8-flash">{tr('GEMINI FLASH · BRZI', 'GEMINI FLASH · FAST')}</option>
+            <option value="gemini-3.8-flash">{tr('Gemini Flash · Brzi', 'Gemini Flash · Fast')}</option>
             {geminiStatus.source === 'custom' ? (
-              <option value="gemini-3.1-pro-preview">{tr('GEMINI PRO · DUBINSKA ANALIZA', 'GEMINI PRO · DEEP ANALYSIS')}</option>
+              <option value="gemini-3.1-pro-preview">{tr('Gemini Pro · Dubinska analiza', 'Gemini Pro · Deep Analysis')}</option>
             ) : (
               <option value="gemini-3.8-flash" disabled className="text-zinc-600">
-                {tr('GEMINI PRO (Vlastiti ključ u tabu Veze)', 'GEMINI PRO (Custom key in Connections)')}
+                {tr('Gemini Pro (Vlastiti ključ u Integracijama)', 'Gemini Pro (Custom key in Connections)')}
               </option>
             )}
           </select>

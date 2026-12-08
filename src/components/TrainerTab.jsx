@@ -5549,41 +5549,41 @@ export default function TrainerTab({
 
           <div className="flex justify-between items-start w-full z-10 shrink-0 gap-2">
             <div className="flex items-center gap-1.5 md:gap-2 mt-0.5 flex-wrap">
-              <span className="text-zinc-400 font-mono font-bold uppercase tracking-[0.18em] text-[10px] md:text-xs short:text-[10px]">
+              <span className="text-zinc-400 font-medium uppercase tracking-wider text-[11px] short:text-[10px]">
                 {usePmAsPrimary
-                  ? `${tr('PM SNAGA', 'PM POWER')}${pmDoublePower ? ' (×2)' : ''}`
-                  : (isPowerConnected ? tr('SNAGA TRENAŽERA', 'TRAINER POWER') : tr('SNAGA // WATTS', 'POWER // WATTS'))}
+                  ? `${tr('PM Snaga', 'PM Power')}${pmDoublePower ? ' (×2)' : ''}`
+                  : (isPowerConnected ? tr('Snaga trenažera', 'Trainer Power') : tr('Snaga', 'Power'))}
               </span>
               {powerMatchEnabled && isPmConnected && !(halfPowerDetected && !pmDoublePower) && (
-                <span className="bg-violet-500/15 text-violet-300 text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border border-violet-500/30">
-                  PID MATCH
+                <span className="inline-flex items-center gap-1 bg-zinc-950/90 text-zinc-300 text-[10px] font-mono font-medium px-1.5 py-0.5 rounded border border-zinc-800">
+                  <span className="w-1.5 h-1.5 rounded-full bg-violet-400" /> PID Match
                 </span>
               )}
               {!powerMatchEnabled && isPmConnected && isPowerConnected && (
-                <span className="bg-sky-500/10 text-sky-300 text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border border-sky-500/25">
-                  {tr('TRENAŽER RAW', 'TRAINER RAW')}
+                <span className="inline-flex items-center gap-1 bg-zinc-950/90 text-zinc-400 text-[10px] font-mono font-medium px-1.5 py-0.5 rounded border border-zinc-800">
+                  <span className="w-1.5 h-1.5 rounded-full bg-sky-400" /> {tr('Trenažer RAW', 'Trainer RAW')}
                 </span>
               )}
               {zwiftClickState.connected && (
-                <span className="bg-volt-400/10 text-volt-300 text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border border-volt-400/25">
-                  CLICK READY
+                <span className="inline-flex items-center gap-1 bg-zinc-950/90 text-zinc-300 text-[10px] font-mono font-medium px-1.5 py-0.5 rounded border border-zinc-800">
+                  <span className="w-1.5 h-1.5 rounded-full bg-sky-400" /> Click
                 </span>
               )}
               {obcState.connected && (
-                <span className="bg-teal-500/10 text-teal-300 text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border border-teal-500/25">
-                  OBC READY
+                <span className="inline-flex items-center gap-1 bg-zinc-950/90 text-zinc-300 text-[10px] font-mono font-medium px-1.5 py-0.5 rounded border border-zinc-800">
+                  <span className="w-1.5 h-1.5 rounded-full bg-teal-400" /> OBC
                 </span>
               )}
             </div>
 
-            <div className="flex items-center gap-1 md:gap-1.5 bg-zinc-950 p-1 short:p-0.5 rounded-lg border border-zinc-800 shrink-0">
+            <div className="flex items-center gap-1 md:gap-1.5 bg-zinc-950/90 p-0.5 rounded-lg border border-zinc-800/90 shrink-0">
               <button
                 onClick={toggleMode}
                 title={tr('Prebaci između ERG i RES (Virtual Shifting) moda (tipka M)', 'Switch between ERG and RES (Virtual Shifting) mode (key M)')}
-                className={`flex items-center gap-1 px-2.5 py-1 md:px-3 md:py-1.5 short:px-2 short:py-0.5 rounded-md text-[10px] md:text-xs font-mono font-bold uppercase tracking-wider transition-all active:scale-95 ${
+                className={`flex items-center gap-1 px-2.5 py-1 md:px-3 md:py-1.5 short:px-2 short:py-0.5 rounded-md text-[10px] md:text-xs font-mono font-semibold uppercase tracking-wider transition-colors active:scale-95 ${
                   controlMode === 'ERG'
-                    ? 'bg-volt-400/15 text-volt-300 border border-volt-400/35'
-                    : 'bg-sky-500/15 text-sky-300 border border-sky-500/35'
+                    ? 'bg-volt-400/15 text-volt-300 border border-volt-400/30'
+                    : 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
                 }`}
               >
                 <Settings2 className="w-3 h-3 md:w-3.5 md:h-3.5" />
@@ -5621,13 +5621,13 @@ export default function TrainerTab({
 
           <div className="flex flex-col flex-1 items-center justify-center min-h-0 w-full z-10 py-1 short:py-0.5">
             <div className="flex items-baseline gap-2 md:gap-3 shrink-1 min-h-0">
-              <div className={`text-[clamp(48px,11.5vh,152px)] short:text-[clamp(42px,9.8vh,98px)] vshort:text-[clamp(36px,8.6vh,72px)] font-display font-bold telemetry-num leading-[0.9] tracking-tight transition-colors ${controlMode === 'RES' && isPlaying ? 'text-sky-400 drop-shadow-[0_0_16px_rgba(56,189,248,0.35)]' : getPowerColor()}`}>
+              <div className={`text-[clamp(48px,11.5vh,152px)] short:text-[clamp(42px,9.8vh,98px)] vshort:text-[clamp(36px,8.6vh,72px)] font-display font-bold telemetry-num leading-[0.9] tracking-tight transition-colors ${controlMode === 'RES' && isPlaying ? 'text-sky-400' : getPowerColor()}`}>
                 {displayPower}
               </div>
               <div className="flex flex-col items-start pb-1">
-                <span className="text-lg md:text-2xl lg:text-3xl short:text-xl font-mono font-bold text-zinc-500 leading-none">W</span>
+                <span className="text-lg md:text-2xl lg:text-3xl short:text-xl font-mono font-semibold text-zinc-500 leading-none">W</span>
                 {profile?.weight > 0 && (
-                  <span className="text-[10px] md:text-xs short:text-[10px] font-mono telemetry-num text-zinc-400 mt-1 bg-zinc-950/90 px-1.5 py-0.5 rounded border border-zinc-800">
+                  <span className="text-[10px] md:text-xs short:text-[10px] font-mono telemetry-num text-zinc-400 mt-1 bg-zinc-950/80 px-1.5 py-0.5 rounded border border-zinc-800/80">
                     {(displayPower / profile.weight).toFixed(2)} W/kg
                   </span>
                 )}
@@ -5636,10 +5636,10 @@ export default function TrainerTab({
 
             {isPmConnected && isPowerConnected && (
               <div className="text-[11px] short:text-[10px] font-mono telemetry-num text-zinc-400 mb-0.5 flex items-center gap-2 flex-wrap justify-center">
-                <span>{tr('TRENAŽER:', 'TRAINER:')} <strong className="text-zinc-200">{currentPower}W</strong></span>
-                <span className="text-zinc-700">|</span>
-                <span>{tr('PEDALE', 'PEDALS')}{pmDoublePower ? '(×2)' : ''}: <strong className="text-violet-300">{effectivePmPower}W</strong></span>
-                <span className="text-zinc-700">|</span>
+                <span>{tr('Trenažer:', 'Trainer:')} <strong className="text-zinc-200">{currentPower}W</strong></span>
+                <span className="text-zinc-700">·</span>
+                <span>{tr('Pedale', 'Pedals')}{pmDoublePower ? '(×2)' : ''}: <strong className="text-violet-300">{effectivePmPower}W</strong></span>
+                <span className="text-zinc-700">·</span>
                 <span>
                   Δ{' '}
                   <strong className={Math.abs(effectivePmPower - currentPower) > 15 ? 'text-amber-400' : 'text-volt-400'}>
@@ -5649,7 +5649,7 @@ export default function TrainerTab({
               </div>
             )}
 
-            <div className="w-full max-w-lg mt-1 md:mt-2 short:mt-1 bg-zinc-950/90 px-3.5 md:px-5 short:px-3 py-2 md:py-2.5 short:py-1.5 vshort:py-1 rounded-lg border border-zinc-800 shrink-0">
+            <div className="w-full max-w-lg mt-1 md:mt-2 short:mt-1 bg-zinc-950/75 px-3.5 md:px-5 short:px-3 py-2 md:py-2.5 short:py-1.5 vshort:py-1 rounded-lg border border-zinc-800/80 shrink-0">
               {controlMode === 'ERG' ? (
                 !hasValidFtp ? (
                   <span className="text-rose-400 font-mono font-bold text-xs md:text-sm flex items-center justify-center gap-2">
@@ -5687,7 +5687,7 @@ export default function TrainerTab({
                     <div className="flex flex-col gap-1.5 short:gap-1">
                       <div className="flex items-center justify-between gap-2 text-xs md:text-sm short:text-xs font-mono telemetry-num">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-zinc-500 text-[10px] md:text-xs short:text-[10px] uppercase">{tr('CILJ', 'TARGET')}</span>
+                          <span className="text-zinc-500 text-[10px] md:text-xs short:text-[10px] uppercase">{tr('Cilj', 'Target')}</span>
                           <span className="text-zinc-100 font-bold text-sm md:text-base short:text-sm">
                             {isStepRange ? `${minTargetWatts}–${maxTargetWatts} W` : `${activeTargetPower} W`}
                           </span>
@@ -5696,14 +5696,14 @@ export default function TrainerTab({
                           )}
                         </div>
 
-                        <span className={`text-[10px] md:text-xs short:text-[10px] font-bold px-2 py-0.5 rounded border ${
+                        <span className={`text-[10px] md:text-xs short:text-[10px] font-semibold px-2 py-0.5 rounded border ${
                           !isPlaying && displayPower === 0
                             ? 'text-zinc-500 border-zinc-800 bg-zinc-900'
                             : isLocked
-                            ? 'text-volt-400 border-volt-400/35 bg-volt-400/10'
+                            ? 'text-volt-400 border-volt-400/30 bg-volt-400/10'
                             : absDelta <= 22
-                            ? 'text-amber-300 border-amber-500/35 bg-amber-500/10'
-                            : 'text-rose-400 border-rose-500/35 bg-rose-500/10'
+                            ? 'text-amber-300 border-amber-500/30 bg-amber-500/10'
+                            : 'text-rose-400 border-rose-500/30 bg-rose-500/10'
                         }`}>
                           {!isPlaying && displayPower === 0
                             ? 'READY'
@@ -5713,26 +5713,26 @@ export default function TrainerTab({
                         </span>
 
                         <div className="flex items-center gap-1 text-right">
-                          <span className="text-zinc-500 text-[10px] md:text-xs short:text-[10px] uppercase">{tr('SLJEDEĆI', 'NEXT')}</span>
+                          <span className="text-zinc-500 text-[10px] md:text-xs short:text-[10px] uppercase">{tr('Sljedeći', 'Next')}</span>
                           <span className="text-zinc-300 font-bold text-xs md:text-sm short:text-xs">
-                            {nextWattsStr !== null ? nextWattsStr : tr('KRAJ', 'END')}
+                            {nextWattsStr !== null ? nextWattsStr : tr('Kraj', 'End')}
                           </span>
                         </div>
                       </div>
 
                       {/* Horizontalni Target Lock indikator (±35 W raspon) */}
-                      <div className="relative h-2 short:h-1.5 w-full rounded-full bg-zinc-900 border border-zinc-800 overflow-hidden">
-                        <div className="absolute inset-y-0 left-[38.5%] right-[38.5%] bg-volt-400/15 border-x border-volt-400/30" />
-                        <div className="absolute inset-y-0 left-1/2 w-px bg-zinc-500/70 -translate-x-1/2" />
+                      <div className="relative h-2 short:h-1.5 w-full rounded-full bg-zinc-900 border border-zinc-800/80 overflow-hidden">
+                        <div className="absolute inset-y-0 left-[38.5%] right-[38.5%] bg-volt-400/15 border-x border-volt-400/25" />
+                        <div className="absolute inset-y-0 left-1/2 w-px bg-zinc-500/60 -translate-x-1/2" />
                         <div
                           className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 short:w-2.5 short:h-2.5 rounded-full transition-all duration-300 ${
                             !isPlaying && displayPower === 0
                               ? 'bg-zinc-600'
                               : absDelta <= 8
-                              ? 'bg-volt-400 shadow-[0_0_10px_rgba(var(--accent-400),0.9)]'
+                              ? 'bg-volt-400'
                               : absDelta <= 22
-                              ? 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.8)]'
-                              : 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.8)]'
+                              ? 'bg-amber-400'
+                              : 'bg-rose-500'
                           }`}
                           style={{ left: `${needlePct}%` }}
                         />
@@ -5744,20 +5744,20 @@ export default function TrainerTab({
                 <div className="flex flex-col items-center gap-1.5 short:gap-1 py-0.5">
                   <div className="flex items-center gap-2.5 flex-wrap justify-center leading-tight font-mono telemetry-num">
                     <span className="text-zinc-200 font-bold text-xs md:text-sm short:text-xs">
-                      {tr('BRZINA', 'GEAR')} <span className="text-volt-400 text-sm md:text-base short:text-sm">{virtualGear}</span>
+                      {tr('Brzina', 'Gear')} <span className="text-volt-400 text-sm md:text-base short:text-sm">{virtualGear}</span>
                       <span className="text-zinc-500 text-xs">/{VIRTUAL_GEAR_MAX}</span>
                     </span>
-                    <span className="text-zinc-700">|</span>
-                    <span className="text-sky-300 text-xs md:text-sm short:text-xs font-bold">
+                    <span className="text-zinc-700">·</span>
+                    <span className="text-sky-300 text-xs md:text-sm short:text-xs font-semibold">
                       {resPhysicsMode === 'SIM'
-                        ? `${tr('NAGIB', 'GRADE')} ${simulatedGrade > 0 ? '+' : ''}${simulatedGrade.toFixed(1)}%`
-                        : `${tr('OTPOR', 'RESISTANCE')} ${resistanceLevel}%`}
+                        ? `${tr('Nagib', 'Grade')} ${simulatedGrade > 0 ? '+' : ''}${simulatedGrade.toFixed(1)}%`
+                        : `${tr('Otpor', 'Resistance')} ${resistanceLevel}%`}
                     </span>
                     <button
                       type="button"
                       onClick={toggleResPhysicsMode}
                       title={tr('Prebaci način otpora između linearne kočnice (0x04) i simulacije nagiba (0x11)', 'Switch resistance mode between linear brake (0x04) and grade simulation (0x11)')}
-                      className="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-700 transition-colors"
+                      className="text-[10px] font-mono font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-700 transition-colors"
                     >
                       {resPhysicsMode === 'SIM' ? 'SIM 0x11' : 'RES 0x04'}
                     </button>
@@ -5772,7 +5772,7 @@ export default function TrainerTab({
                           key={g}
                           className={`h-1.5 short:h-1 rounded-sm transition-all ${
                             isCurrent
-                              ? 'w-3 bg-volt-400 shadow-[0_0_8px_rgba(var(--accent-400),0.85)]'
+                              ? 'w-3 bg-volt-400'
                               : active
                               ? 'w-1.5 bg-sky-400/70'
                               : 'w-1 bg-zinc-800'
@@ -5788,13 +5788,13 @@ export default function TrainerTab({
         </div>
 
         <div className="flex sm:flex-col md:flex-row md:short:flex-col lg:flex-col gap-2 md:gap-3 short:gap-1.5 shrink-1 min-h-0">
-          <div className="carbon-panel rounded-xl p-2.5 md:p-3.5 short:p-2 vshort:py-1.5 vshort:px-2.5 flex-1 flex flex-col justify-between relative group hover:border-rose-500/40 transition-colors min-h-0">
+          <div className="carbon-panel rounded-xl p-2.5 md:p-3.5 short:p-2 vshort:py-1.5 vshort:px-2.5 flex-1 flex flex-col justify-between relative group hover:border-zinc-700 transition-colors min-h-0">
             <div className="flex items-center justify-between w-full">
-              <span className="text-rose-400 font-mono font-bold uppercase tracking-[0.16em] text-[10px] flex items-center gap-1.5">
-                <Heart className="w-3.5 h-3.5 text-rose-500" /> {tr('PULS', 'HEART RATE')}
+              <span className="text-zinc-400 font-medium uppercase tracking-wider text-[11px] short:text-[10px] flex items-center gap-1.5">
+                <Heart className="w-3.5 h-3.5 text-rose-500" /> {tr('Puls', 'Heart Rate')}
               </span>
               {isHrConnected && profile?.maxHr > 0 && displayHR > 0 && (
-                <span className="text-[10px] font-mono telemetry-num text-rose-300 bg-rose-500/10 border border-rose-500/25 px-1.5 py-0.5 rounded">
+                <span className="text-[10px] font-mono telemetry-num text-rose-300 bg-rose-500/10 border border-rose-500/20 px-1.5 py-0.5 rounded">
                   {Math.round((displayHR / profile.maxHr) * 100)}% MAX
                 </span>
               )}
@@ -5803,17 +5803,17 @@ export default function TrainerTab({
               <div className={`text-[clamp(34px,7.5vh,90px)] short:text-[clamp(28px,6.2vh,60px)] vshort:text-[clamp(26px,5.5vh,48px)] font-display font-bold telemetry-num leading-none ${isHrConnected ? 'text-zinc-100' : 'text-zinc-700'}`}>
                 {displayHR}
               </div>
-              <span className="text-xs md:text-sm short:text-xs font-mono font-bold text-zinc-500 pb-0.5">BPM</span>
+              <span className="text-xs md:text-sm short:text-xs font-mono font-semibold text-zinc-500 pb-0.5">BPM</span>
             </div>
           </div>
 
-          <div className="carbon-panel rounded-xl p-2.5 md:p-3.5 short:p-2 vshort:py-1.5 vshort:px-2.5 flex-1 flex flex-col justify-between relative group hover:border-volt-400/40 transition-colors min-h-0">
+          <div className="carbon-panel rounded-xl p-2.5 md:p-3.5 short:p-2 vshort:py-1.5 vshort:px-2.5 flex-1 flex flex-col justify-between relative group hover:border-zinc-700 transition-colors min-h-0">
             <div className="flex items-center justify-between w-full">
-              <span className="text-volt-400 font-mono font-bold uppercase tracking-[0.16em] text-[10px] flex items-center gap-1.5">
-                <Zap className="w-3.5 h-3.5 text-volt-400" /> {tr('KADENCA', 'CADENCE')}
+              <span className="text-zinc-400 font-medium uppercase tracking-wider text-[11px] short:text-[10px] flex items-center gap-1.5">
+                <Zap className="w-3.5 h-3.5 text-volt-400" /> {tr('Kadenca', 'Cadence')}
               </span>
               {(isPmConnected || isPowerConnected) && displayCadence > 0 && (
-                <span className="text-[10px] font-mono telemetry-num text-zinc-400 bg-zinc-950 border border-zinc-800 px-1.5 py-0.5 rounded">
+                <span className="text-[10px] font-mono telemetry-num text-zinc-400 bg-zinc-950/90 border border-zinc-800 px-1.5 py-0.5 rounded">
                   {displayCadence >= 85 && displayCadence <= 98 ? 'OPTIMAL' : displayCadence < 85 ? 'GRIND' : 'SPIN'}
                 </span>
               )}
@@ -5822,7 +5822,7 @@ export default function TrainerTab({
               <div className={`text-[clamp(34px,7.5vh,90px)] short:text-[clamp(28px,6.2vh,60px)] vshort:text-[clamp(26px,5.5vh,48px)] font-display font-bold telemetry-num leading-none ${(isPmConnected || isPowerConnected) ? 'text-zinc-100' : 'text-zinc-700'}`}>
                 {displayCadence}
               </div>
-              <span className="text-xs md:text-sm short:text-xs font-mono font-bold text-zinc-500 pb-0.5">RPM</span>
+              <span className="text-xs md:text-sm short:text-xs font-mono font-semibold text-zinc-500 pb-0.5">RPM</span>
             </div>
           </div>
         </div>
@@ -5830,21 +5830,21 @@ export default function TrainerTab({
 
       {/* COGGAN TELEMETRIJSKA TRAKA */}
       <div className="carbon-panel rounded-xl px-2 md:px-4 py-1.5 md:py-2 short:py-1 shrink-0 overflow-x-auto hide-scrollbar">
-        <div className={`grid grid-cols-4 divide-x divide-zinc-800/90 min-w-[300px] text-center font-mono telemetry-num ${getZoneTextColor(currentStep.power)}`}>
+        <div className={`grid grid-cols-4 divide-x divide-zinc-800/80 min-w-[300px] text-center font-mono telemetry-num ${getZoneTextColor(currentStep.power)}`}>
           <div className="px-2 flex flex-col sm:flex-row items-center justify-center sm:gap-2">
-            <span className="text-[10px] text-zinc-500 font-bold tracking-widest uppercase">NP</span>
+            <span className="text-[10px] text-zinc-500 font-medium tracking-wider uppercase">NP</span>
             <span className="text-xs md:text-base short:text-sm font-bold">{liveMetrics.np} W</span>
           </div>
           <div className="px-2 flex flex-col sm:flex-row items-center justify-center sm:gap-2">
-            <span className="text-[10px] text-zinc-500 font-bold tracking-widest uppercase">IF</span>
+            <span className="text-[10px] text-zinc-500 font-medium tracking-wider uppercase">IF</span>
             <span className="text-xs md:text-base short:text-sm font-bold">{liveMetrics.ifFactor}</span>
           </div>
           <div className="px-2 flex flex-col sm:flex-row items-center justify-center sm:gap-2">
-            <span className="text-[10px] text-zinc-500 font-bold tracking-widest uppercase">TSS</span>
+            <span className="text-[10px] text-zinc-500 font-medium tracking-wider uppercase">TSS</span>
             <span className="text-xs md:text-base short:text-sm font-bold">{liveMetrics.tss}</span>
           </div>
           <div className="px-2 flex flex-col sm:flex-row items-center justify-center sm:gap-2">
-            <span className="text-[10px] text-zinc-500 font-bold tracking-widest uppercase">WORK</span>
+            <span className="text-[10px] text-zinc-500 font-medium tracking-wider uppercase">WORK</span>
             <span className="text-xs md:text-base short:text-sm font-bold">{liveMetrics.workKj} kJ</span>
           </div>
         </div>
@@ -5854,7 +5854,7 @@ export default function TrainerTab({
       <div className="carbon-panel rounded-xl p-2 md:p-3 short:p-2 vshort:p-1.5 flex flex-col flex-1 min-h-[155px] short:min-h-[138px] vshort:min-h-[124px]">
         <div className="flex flex-col md:flex-row md:items-center justify-between px-1 mb-1.5 md:mb-2 short:mb-1 gap-1.5 md:gap-2 shrink-0">
           <div className="flex flex-col sm:flex-row items-center sm:items-start md:items-center gap-2 md:gap-3 short:gap-2">
-            <div className="flex items-center bg-zinc-950 rounded-xl p-1 short:p-0.5 border border-zinc-800 mx-auto sm:mx-0 gap-1">
+            <div className="flex items-center bg-zinc-950/90 rounded-xl p-1 short:p-0.5 border border-zinc-800/90 mx-auto sm:mx-0 gap-1">
               <button
                 onClick={handleStopClick}
                 className="w-8 h-8 md:w-10 md:h-10 short:w-8 short:h-8 rounded-lg flex items-center justify-center transition-colors hover:bg-rose-500/15 text-zinc-400 hover:text-rose-400"
@@ -5868,7 +5868,7 @@ export default function TrainerTab({
                   isPlaying
                     ? 'bg-zinc-800 border border-zinc-700 hover:bg-zinc-700 text-volt-400'
                     : isAutoPaused
-                    ? 'bg-amber-400 hover:bg-amber-300 text-zinc-950 ring-2 ring-amber-400/60 shadow-[0_0_16px_rgba(245,158,11,0.4)]'
+                    ? 'bg-amber-400 hover:bg-amber-300 text-zinc-950 ring-2 ring-amber-400/50'
                     : 'bg-volt-400 hover:bg-volt-300 text-zinc-950 shadow-volt-glow'
                 }`}
                 title={
@@ -5890,18 +5890,18 @@ export default function TrainerTab({
               </button>
             </div>
             <div className="text-center sm:text-left">
-              <div className="text-[9px] md:text-[10px] short:text-[9px] font-mono font-bold text-zinc-500 uppercase tracking-[0.18em] mb-0.5 short:mb-0 flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                <span>{tr('AKTIVNI BLOK', 'ACTIVE BLOCK')} · {currentStepIndex + 1}/{workoutRecipe.length}</span>
+              <div className="text-[10px] short:text-[9px] font-medium text-zinc-500 uppercase tracking-wider mb-0.5 short:mb-0 flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                <span>{tr('Aktivni blok', 'Active Block')} · <span className="font-mono">{currentStepIndex + 1}/{workoutRecipe.length}</span></span>
                 {isAutoPaused && !isPlaying && (
-                  <span className="inline-flex items-center gap-1 text-amber-300 bg-amber-500/15 border border-amber-400/40 px-1.5 py-0.5 rounded tracking-[0.12em] animate-pulse">
+                  <span className="inline-flex items-center gap-1 text-amber-300 bg-amber-500/15 border border-amber-400/40 px-1.5 py-0.5 rounded font-mono text-[9px] font-semibold animate-pulse">
                     <Pause className="w-2.5 h-2.5" fill="currentColor" />
-                    {tr('AUTO-PAUZA · ZAVRTI PEDALE', 'AUTO-PAUSED · PEDAL TO RESUME')}
+                    {tr('Auto-pauza · zavrti pedale', 'Auto-paused · pedal to resume')}
                   </span>
                 )}
               </div>
-              <div className="text-sm md:text-lg lg:text-xl short:text-base font-display font-bold text-zinc-100 flex flex-wrap items-center justify-center sm:justify-start gap-1.5 md:gap-2 leading-none">
-                <span className="uppercase tracking-wide">{displayStepName(currentStep.name)}</span>
-                <span className="text-volt-400 font-mono text-xs md:text-sm short:text-xs font-bold">
+              <div className="text-sm md:text-base lg:text-lg short:text-sm font-sans font-semibold text-zinc-100 flex flex-wrap items-center justify-center sm:justify-start gap-1.5 md:gap-2 leading-tight">
+                <span>{displayStepName(currentStep.name)}</span>
+                <span className="text-volt-400 font-mono text-xs md:text-sm short:text-xs font-semibold">
                   {isStepRange
                     ? `@${Math.round(currentStep.powerMin * (ergIntensity / 100))}–${Math.round(currentStep.powerMax * (ergIntensity / 100))}% FTP`
                     : `@${Math.round(currentStep.power * (ergIntensity / 100))}% FTP`}
@@ -5909,7 +5909,7 @@ export default function TrainerTab({
                 <button
                   onClick={handleExtend}
                   title={tr('Produži trenutni blok za 5 min', 'Extend current block by 5 min')}
-                  className="bg-zinc-950 text-zinc-300 hover:text-volt-300 hover:border-volt-400/40 border border-zinc-800 text-[9px] font-mono uppercase tracking-wider font-bold px-2 py-0.5 rounded transition-colors flex items-center gap-0.5 shrink-0"
+                  className="bg-zinc-950 text-zinc-300 hover:text-volt-300 hover:border-volt-400/40 border border-zinc-800 text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md transition-colors flex items-center gap-0.5 shrink-0"
                 >
                   <Plus className="w-2.5 h-2.5" /> 5m
                 </button>
@@ -5917,10 +5917,10 @@ export default function TrainerTab({
             </div>
           </div>
           <div className="text-center md:text-right border-t border-zinc-800/60 md:border-t-0 pt-1 md:pt-0 shrink-0 flex md:flex-col items-center md:items-end justify-between md:justify-end gap-2 md:gap-0">
-            <div className="text-[9px] md:text-[10px] short:text-[9px] font-mono font-bold text-zinc-500 uppercase tracking-[0.18em] md:mb-0.5 short:mb-0">
-              {tr('PREOSTALO U BLOKU', 'INTERVAL REMAINING')}
+            <div className="text-[10px] short:text-[9px] font-medium text-zinc-500 uppercase tracking-wider md:mb-0.5 short:mb-0">
+              {tr('Preostalo u bloku', 'Interval Remaining')}
             </div>
-            <div className={`text-xl md:text-3xl lg:text-4xl short:text-2xl vshort:text-xl font-display font-bold telemetry-num tracking-tight leading-none ${isPlaying ? 'text-volt-400 drop-shadow-[0_0_12px_rgba(var(--accent-400),0.3)]' : 'text-zinc-500'}`}>
+            <div className={`text-xl md:text-3xl lg:text-4xl short:text-2xl vshort:text-xl font-display font-bold telemetry-num tracking-tight leading-none ${isPlaying ? 'text-volt-400' : 'text-zinc-500'}`}>
               {formatTime(stepRemaining)}
             </div>
           </div>
