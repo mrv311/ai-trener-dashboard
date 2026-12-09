@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../services/supabaseClient';
 import { startIntervalsOAuth } from '../services/intervalsOAuth';
+import GoogleSignInButton from './GoogleSignInButton';
 import {
   Activity,
   AlertCircle,
@@ -935,6 +936,14 @@ export default function LandingPage({
             <span>{tr('Indoor Cycling Telemetry & AI Coach', 'Indoor Cycling Telemetry & AI Coach')}</span>
           </div>
           <div className="flex items-center gap-4">
+            <a
+              href="/privacy.html"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-zinc-400 hover:text-zinc-200 underline-offset-4 hover:underline transition-colors"
+            >
+              {tr('Pravila privatnosti', 'Privacy Policy')}
+            </a>
             <span className="inline-flex items-center gap-1.5 text-zinc-500">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-500/80" />
               {tr('Lokalni autosave · .FIT izvoz', 'Local autosave · .FIT export')}
@@ -943,7 +952,7 @@ export default function LandingPage({
         </div>
       </footer>
 
-      {/* MODAL ZA PRIJAVU / REGISTRACIJU (Intervals.icu OAuth + Email + Gost) */}
+      {/* MODAL ZA PRIJAVU / REGISTRACIJU (Google OAuth + Intervals.icu OAuth + Email + Gost) */}
       {showAuthModal && (
         <div
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150"
@@ -1013,27 +1022,33 @@ export default function LandingPage({
               </div>
             )}
 
-            {/* 1-klik Intervals.icu OAuth */}
-            <button
-              type="button"
-              onClick={() => {
-                setIsIntervalsLoading(true);
-                startIntervalsOAuth();
-              }}
-              disabled={isIntervalsLoading}
-              className="w-full mb-4 bg-zinc-950 hover:bg-zinc-850 text-zinc-100 border border-zinc-700/90 hover:border-volt-400/50 py-3 px-4 rounded-xl font-semibold text-xs transition-colors flex items-center justify-center gap-2.5 group cursor-pointer disabled:opacity-50"
-            >
-              {isIntervalsLoading ? (
-                <Loader2 className="w-4 h-4 animate-spin text-volt-400" />
-              ) : (
-                <LinkIcon className="w-4 h-4 text-volt-400 group-hover:scale-105 transition-transform" />
-              )}
-              <span>
-                {isIntervalsLoading
-                  ? tr('Preusmjeravanje...', 'Redirecting...')
-                  : tr('Prijavi se putem Intervals.icu', 'Sign in with Intervals.icu')}
-              </span>
-            </button>
+            {/* 1-klik OAuth prijava (Google + Intervals.icu) */}
+            <div className="space-y-2.5 mb-4">
+              <GoogleSignInButton
+                disabled={loading || isIntervalsLoading}
+                onError={(msg) => setErrorMsg(msg)}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setIsIntervalsLoading(true);
+                  startIntervalsOAuth();
+                }}
+                disabled={loading || isIntervalsLoading}
+                className="w-full bg-zinc-950 hover:bg-zinc-850 text-zinc-100 border border-zinc-700/90 hover:border-volt-400/50 py-3 px-4 rounded-xl font-semibold text-xs transition-colors flex items-center justify-center gap-2.5 group cursor-pointer disabled:opacity-50"
+              >
+                {isIntervalsLoading ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-volt-400" />
+                ) : (
+                  <LinkIcon className="w-4 h-4 text-volt-400 group-hover:scale-105 transition-transform" />
+                )}
+                <span>
+                  {isIntervalsLoading
+                    ? tr('Preusmjeravanje...', 'Redirecting...')
+                    : tr('Prijavi se putem Intervals.icu', 'Sign in with Intervals.icu')}
+                </span>
+              </button>
+            </div>
 
             <div className="flex items-center gap-3 mb-4">
               <div className="h-px bg-zinc-800 flex-1" />

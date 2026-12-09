@@ -3,14 +3,9 @@ import { supabase } from '../services/supabaseClient';
 import { Mail, Lock, Loader2, AlertCircle, CheckCircle2, X, Link as LinkIcon } from 'lucide-react';
 import BrandLogo from './BrandLogo';
 import { startIntervalsOAuth } from '../services/intervalsOAuth';
-import { migrateGuestPrivateWorkoutsToSupabase } from '../services/workoutLibraryStorage';
+import { migrateGuestDataToAccount } from '../services/googleAuth';
+import GoogleSignInButton from './GoogleSignInButton';
 import { useI18n } from '../i18n/I18nContext';
-
-const ALLOWED_PROFILE_COLS = [
-  'weight', 'ftp', 'maxHr', 'thresholdHr', 'birthYear',
-  'height', 'experience', 'riderType', 'hoursPerWeek',
-  'primaryGoal', 'goalDate', 'weakness', 'username'
-];
 
 export default function AuthModal({ isOpen, onClose, currentUserId, onAuthSuccess }) {
   const { tr } = useI18n();
@@ -40,7 +35,7 @@ export default function AuthModal({ isOpen, onClose, currentUserId, onAuthSucces
         if (error) throw error;
 
         if (currentUserId === 'guest' && data?.user?.id) {
-          await migrateGuestData(data.user.id);
+          await migrateGuestDataToAccount(data.user.id);
         }
 
         if (onAuthSuccess) onAuthSuccess(data?.session);
@@ -65,7 +60,7 @@ export default function AuthModal({ isOpen, onClose, currentUserId, onAuthSucces
           setIsLogin(true);
         } else if (data?.session) {
           if (currentUserId === 'guest' && data.user.id) {
-            await migrateGuestData(data.user.id);
+            await migrateGuestDataToAccount(data.user.id);
           }
           if (onAuthSuccess) onAuthSuccess(data.session);
           onClose();
@@ -85,35 +80,6 @@ export default function AuthModal({ isOpen, onClose, currentUserId, onAuthSucces
       );
     } finally {
       setLoading(false);
-    }
-  };
-
-  const migrateGuestData = async (newUserId) => {
-    try {
-      const guestProfile = JSON.parse(localStorage.getItem('ai_trener_profile_guest') || '{}');
-      if (guestProfile && Object.keys(guestProfile).length > 0) {
-        const cleanProfile = { user_id: newUserId };
-        for (const col of ALLOWED_PROFILE_COLS) {
-          if (guestProfile[col] !== undefined) cleanProfile[col] = guestProfile[col];
-        }
-        await supabase.from('profiles').upsert(cleanProfile);
-      }
-
-      const guestActivities = JSON.parse(localStorage.getItem('ai_trener_local_completed_activities_guest') || '[]');
-      if (guestActivities.length > 0) {
-        const recordsToInsert = guestActivities.map(act => {
-          const { id, ...rest } = act;
-          return {
-            ...rest,
-            user_id: newUserId
-          };
-        });
-        await supabase.from('completed_activities').insert(recordsToInsert);
-      }
-
-      await migrateGuestPrivateWorkoutsToSupabase(newUserId);
-    } catch (err) {
-      console.warn('Upozorenje pri migraciji gost podataka:', err);
     }
   };
 
@@ -166,27 +132,34 @@ export default function AuthModal({ isOpen, onClose, currentUserId, onAuthSucces
           </div>
         )}
 
-        {/* Službena 1-klik prijava putem Intervals.icu */}
-        <button
-          type="button"
-          onClick={() => {
-            setIsIntervalsLoading(true);
-            startIntervalsOAuth();
-          }}
-          disabled={isIntervalsLoading}
-          className="w-full mb-4 bg-zinc-950 hover:bg-zinc-800 text-volt-400 border border-volt-400/40 hover:border-volt-400 py-3 px-4 rounded-xl font-display font-bold uppercase tracking-wider text-xs transition-all shadow-volt-glow flex items-center justify-center gap-2.5 group cursor-pointer disabled:opacity-50"
-        >
-          {isIntervalsLoading ? (
-            <Loader2 className="w-4 h-4 animate-spin text-volt-400" />
-          ) : (
-            <LinkIcon className="w-4 h-4 text-volt-400 group-hover:scale-110 transition-transform" />
-          )}
-          <span>
-            {isIntervalsLoading
-              ? tr('Preusmjeravanje...', 'Redirecting...')
-              : tr('Prijavi se putem Intervals.icu', 'Sign in with Intervals.icu')}
-          </span>
-        </button>
+        {/* Službena 1-klik OAuth prijava (Google + Intervals.icu) */}
+        <div className="space-y-2.5 mb-4">
+          <GoogleSignInButton
+            migrateGuest={currentUserId === 'guest'}
+            disabled={loading || isIntervalsLoading}
+            onError={(msg) => setErrorMsg(msg)}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setIsIntervalsLoading(true);
+              startIntervalsOAuth();
+            }}
+            disabled={loading || isIntervalsLoading}
+            className="w-full bg-zinc-950 hover:bg-zinc-800 text-volt-400 border border-volt-400/40 hover:border-volt-400 py-3 px-4 rounded-xl font-display font-bold uppercase tracking-wider text-xs transition-all shadow-volt-glow flex items-center justify-center gap-2.5 group cursor-pointer disabled:opacity-50"
+          >
+            {isIntervalsLoading ? (
+              <Loader2 className="w-4 h-4 animate-spin text-volt-400" />
+            ) : (
+              <LinkIcon className="w-4 h-4 text-volt-400 group-hover:scale-110 transition-transform" />
+            )}
+            <span>
+              {isIntervalsLoading
+                ? tr('Preusmjeravanje...', 'Redirecting...')
+                : tr('Prijavi se putem Intervals.icu', 'Sign in with Intervals.icu')}
+            </span>
+          </button>
+        </div>
 
         <div className="flex items-center gap-3 mb-4">
           <div className="h-px bg-zinc-800 flex-1" />

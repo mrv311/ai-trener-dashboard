@@ -31,7 +31,16 @@ import { migrateGuestPrivateWorkoutsToSupabase } from './services/workoutLibrary
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { useProfileSync } from './hooks/useProfileSync';
 import { useIntervalsData } from './hooks/useIntervalsData';
-import { handleIntervalsOAuthCallback } from './services/intervalsOAuth';
+import { handleIntervalsOAuthCallback, isIntervalsOAuthCallback } from './services/intervalsOAuth';
+import {
+  clearPendingGoogleOAuth,
+  consumePendingGoogleOAuth,
+  ensureGoogleProfileName,
+  extractGoogleDisplayName,
+  hasPendingGoogleOAuth,
+  isGenericUsername,
+  migrateGuestDataToAccount
+} from './services/googleAuth';
 import { isStravaOAuthCallback, handleStravaOAuthCallback, disconnectStrava } from './services/stravaService';
 import { extractIntervalsAthleteMetrics } from './services/intervalsApi';
 import { parseIsoLocal } from './utils/plannerUtils';
@@ -136,38 +145,60 @@ export default function App() {
     if (typeof window === 'undefined') return null;
     const params = new URLSearchParams(window.location.search);
     if (!params.get('code')) return null;
-    return isStravaOAuthCallback(params) ? 'strava' : 'intervals';
+    if (isStravaOAuthCallback(params)) return 'strava';
+    if (isIntervalsOAuthCallback(params)) return 'intervals';
+    return null;
   });
   const [isOAuthProcessing, setIsOAuthProcessing] = useState(() => {
     if (typeof window === 'undefined') return false;
-    return Boolean(new URLSearchParams(window.location.search).get('code'));
+    const params = new URLSearchParams(window.location.search);
+    if (!params.get('code')) return false;
+    return isStravaOAuthCallback(params) || isIntervalsOAuthCallback(params);
   });
+  const [isGoogleOAuthReturn] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return window.location.hash.includes('access_token=') || hasPendingGoogleOAuth();
+  });
+  const handledGoogleAuthRef = useRef(null);
 
-  // Detekcija i obrada povratka iz Supabase email potvrde (URL hash/params)
+  // Detekcija i obrada povratka iz Supabase email potvrde ili Google OAuth greške (URL hash/params)
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const hash = window.location.hash || '';
     const search = window.location.search || '';
-    const full = hash + '&' + search;
+    const urlParams = new URLSearchParams(search);
 
-    // 1. Ako je došlo do greške pri potvrdi emaila (npr. istekla poveznica)
-    const errMatch = full.match(/(?:[#?&])error_description=([^&]+)/);
-    if (errMatch) {
-      const decoded = decodeURIComponent(errMatch[1].replace(/\+/g, ' '));
+    if (isStravaOAuthCallback(urlParams) || isIntervalsOAuthCallback(urlParams)) {
+      return;
+    }
+
+    const hashParams = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
+    const rawError = urlParams.get('error') || hashParams.get('error') || '';
+    const rawDesc = urlParams.get('error_description') || hashParams.get('error_description') || '';
+
+    // 1. Ako je došlo do greške pri potvrdi emaila ili Google OAuth prijave
+    if (rawError || rawDesc) {
+      const { wasPending } = consumePendingGoogleOAuth();
+      const decoded = rawDesc || rawError;
+      const lower = decoded.toLowerCase();
       setAuthNotice({
         type: 'error',
-        text: decoded.toLowerCase().includes('expired') || decoded.toLowerCase().includes('invalid')
-          ? tr(
-              'Poveznica za potvrdu emaila je istekla ili je već iskorištena. Prijavite se sa svojom lozinkom.',
-              'The email verification link has expired or was already used. Please sign in with your password.'
-            )
-          : tr(`Autentifikacija: ${decoded}`, `Authentication: ${decoded}`)
+        text:
+          rawError === 'access_denied' ||
+          (wasPending && (lower.includes('cancel') || lower.includes('denied')))
+            ? tr('Prijava putem Google računa je otkazana.', 'Google sign-in was cancelled.')
+            : lower.includes('expired') || lower.includes('invalid')
+            ? tr(
+                'Poveznica za potvrdu emaila je istekla ili je već iskorištena. Prijavite se sa svojom lozinkom.',
+                'The email verification link has expired or was already used. Please sign in with your password.'
+              )
+            : tr(`Autentifikacija: ${decoded}`, `Authentication: ${decoded}`)
       });
       window.history.replaceState(null, '', window.location.pathname);
       return;
     }
 
-    // 2. Ako je potvrda uspješna (type=signup ili email_change)
+    // 2. Ako je potvrda emaila uspješna (type=signup ili email_change) — URL čistimo nakon getSession()
     if (hash.includes('type=signup') || hash.includes('type=email_change')) {
       setAuthNotice({
         type: 'success',
@@ -176,10 +207,7 @@ export default function App() {
           'Email address confirmed! Your account is active and you are signed in.'
         )
       });
-      window.history.replaceState(null, '', window.location.pathname);
       setTimeout(() => setAuthNotice(null), 8000);
-    } else if (hash.includes('access_token')) {
-      window.history.replaceState(null, '', window.location.pathname);
     }
   }, []);
 
@@ -192,6 +220,7 @@ export default function App() {
     const oauthError = urlParams.get('error');
     const grantedScope = urlParams.get('scope') || '';
     const isStravaCallback = isStravaOAuthCallback(urlParams);
+    const isIntervalsCallback = isIntervalsOAuthCallback(urlParams);
 
     if (oauthError && isStravaCallback) {
       const cleanUrl = window.location.origin + window.location.pathname;
@@ -204,6 +233,21 @@ export default function App() {
           oauthError === 'access_denied'
             ? tr('Povezivanje sa Stravom je otkazano.', 'Strava connection was cancelled.')
             : tr(`Strava autorizacija nije uspjela: ${oauthError}`, `Strava authorization failed: ${oauthError}`)
+      });
+      setIsOAuthProcessing(false);
+      setOauthProvider(null);
+      return;
+    }
+
+    if (oauthError && isIntervalsCallback) {
+      const cleanUrl = window.location.origin + window.location.pathname;
+      window.history.replaceState(null, '', cleanUrl);
+      setAuthNotice({
+        type: 'error',
+        text:
+          oauthError === 'access_denied'
+            ? tr('Prijava putem Intervals.icu je otkazana.', 'Intervals.icu sign-in was cancelled.')
+            : tr(`Intervals.icu autorizacija nije uspjela: ${oauthError}`, `Intervals.icu authorization failed: ${oauthError}`)
       });
       setIsOAuthProcessing(false);
       setOauthProvider(null);
@@ -261,7 +305,7 @@ export default function App() {
       return;
     }
 
-    if (code) {
+    if (code && isIntervalsCallback) {
       // Očisti URL odmah da token ne stoji u traci preglednika
       const cleanUrl = window.location.origin + window.location.pathname;
       window.history.replaceState(null, '', cleanUrl);
@@ -408,29 +452,119 @@ export default function App() {
   }, [uiTheme, uiQuietGlow]);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session }, error }) => {
+    let isMounted = true;
+    let finalizationPromise = null;
+
+    const cleanSupabaseOAuthUrl = () => {
+      if (typeof window === 'undefined') return;
+      const hash = window.location.hash || '';
+      const urlParams = new URLSearchParams(window.location.search);
+      const shouldCleanHash =
+        hash.includes('access_token=') ||
+        hash.includes('type=signup') ||
+        hash.includes('type=email_change');
+      const shouldCleanCode =
+        Boolean(urlParams.get('code')) &&
+        !isStravaOAuthCallback(urlParams) &&
+        !isIntervalsOAuthCallback(urlParams);
+      if (shouldCleanHash || shouldCleanCode) {
+        window.history.replaceState(null, '', window.location.pathname);
+      }
+    };
+
+    const finalizeSupabaseAuthReturn = (activeSession) => {
+      if (finalizationPromise) return finalizationPromise;
+      finalizationPromise = (async () => {
+        cleanSupabaseOAuthUrl();
+
+        if (!activeSession?.user) {
+          if (hasPendingGoogleOAuth()) {
+            const search = window.location.search || '';
+            const hash = window.location.hash || '';
+            if (!search.includes('error') && !hash.includes('error')) {
+              clearPendingGoogleOAuth();
+            }
+          }
+          return;
+        }
+
+        if (isMounted) {
+          setIsGuest(false);
+        }
+
+        if (hasPendingGoogleOAuth() && handledGoogleAuthRef.current !== activeSession.user.id) {
+          handledGoogleAuthRef.current = activeSession.user.id;
+          const { wasPending, shouldMigrateGuest } = consumePendingGoogleOAuth();
+          if (wasPending) {
+            const googleFirstName = extractGoogleDisplayName(activeSession.user);
+            if (shouldMigrateGuest) {
+              await migrateGuestDataToAccount(activeSession.user.id, { fallbackName: googleFirstName });
+            } else {
+              const seededName = await ensureGoogleProfileName(activeSession.user);
+              if (seededName && isMounted) {
+                setAthleteProfile((prev) =>
+                  isGenericUsername(prev?.username) ? { ...prev, username: seededName } : prev
+                );
+              }
+            }
+            if (isMounted) {
+              setAuthNotice({
+                type: 'success',
+                text: tr(
+                  `Uspješno prijavljeni putem Google računa!${googleFirstName ? ` Dobrodošao, ${googleFirstName}.` : ''}`,
+                  `Signed in with Google!${googleFirstName ? ` Welcome, ${googleFirstName}.` : ''}`
+                )
+              });
+              setTimeout(() => setAuthNotice(null), 6000);
+            }
+          }
+        }
+      })().finally(() => {
+        finalizationPromise = null;
+      });
+      return finalizationPromise;
+    };
+
+    supabase.auth.getSession().then(async ({ data: { session }, error }) => {
+      if (!isMounted) return;
       if (error) {
         supabase.auth.signOut().catch(() => {});
-        setSession(null);
+        await finalizeSupabaseAuthReturn(null);
+        if (isMounted) setSession(null);
       } else {
-        setSession(session);
+        await finalizeSupabaseAuthReturn(session);
+        if (isMounted) setSession(session);
       }
-      setIsSessionLoading(false);
+      if (isMounted) setIsSessionLoading(false);
     }).catch(() => {
-      setIsSessionLoading(false);
+      if (isMounted) setIsSessionLoading(false);
     });
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, newSession) => {
+      if (!isMounted) return;
       if (event === 'SIGNED_OUT') {
+        handledGoogleAuthRef.current = null;
         setSession(null);
       } else if (newSession) {
-        setSession(newSession);
+        if (finalizationPromise || (hasPendingGoogleOAuth() && handledGoogleAuthRef.current !== newSession.user.id)) {
+          setTimeout(async () => {
+            await finalizeSupabaseAuthReturn(newSession);
+            if (isMounted) setSession(newSession);
+          }, 0);
+        } else {
+          cleanSupabaseOAuthUrl();
+          setIsGuest(false);
+          setSession(newSession);
+        }
       }
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      isMounted = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -777,6 +911,8 @@ export default function App() {
             ? (oauthProvider === 'strava'
                 ? tr('Povezivanje sa Stravom...', 'Connecting with Strava...')
                 : tr('Povezivanje i prijava putem Intervals.icu...', 'Connecting & signing in via Intervals.icu...'))
+            : isGoogleOAuthReturn
+            ? tr('Prijava putem Google računa...', 'Signing in with Google...')
             : tr('Inicijalizacija sustava...', 'Initializing telemetry suite...')}
         </span>
       </div>

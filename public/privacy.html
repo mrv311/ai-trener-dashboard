@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="hr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ErgVibe — Privacy Policy / Pravila privatnosti</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #09090b;
+        --surface: #121216;
+        --surface-elevated: #18181b;
+        --border: #27272a;
+        --text: #e4e4e7;
+        --muted: #a1a1aa;
+        --dim: #71717a;
+        --accent: #a3e635;
+        --accent-soft: rgba(163, 230, 53, 0.12);
+        --accent-border: rgba(163, 230, 53, 0.3);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background-color: var(--bg);
+        background-image:
+          linear-gradient(to right, rgba(39, 39, 42, 0.25) 1px, transparent 1px),
+          linear-gradient(to bottom, rgba(39, 39, 42, 0.25) 1px, transparent 1px);
+        background-size: 40px 40px;
+        color: var(--text);
+        font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        line-height: 1.65;
+        -webkit-font-smoothing: antialiased;
+      }
+      .container {
+        max-width: 820px;
+        margin: 0 auto;
+        padding: 32px 20px 64px;
+      }
+      .topbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding-bottom: 20px;
+        margin-bottom: 28px;
+        border-bottom: 1px solid var(--border);
+      }
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        text-decoration: none;
+        color: var(--text);
+        font-weight: 800;
+        font-size: 18px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+      .brand-accent {
+        color: var(--accent);
+      }
+      .controls {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .lang-switch {
+        display: inline-flex;
+        background: var(--surface-elevated);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 2px;
+      }
+      .lang-btn {
+        background: transparent;
+        border: none;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 700;
+        padding: 5px 10px;
+        border-radius: 6px;
+        cursor: pointer;
+        transition: all 0.15s ease;
+      }
+      .lang-btn.active {
+        background: var(--accent);
+        color: #09090b;
+      }
+      .back-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 7px 14px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--surface-elevated);
+        color: var(--text);
+        text-decoration: none;
+        font-size: 13px;
+        font-weight: 600;
+        transition: border-color 0.15s ease, color 0.15s ease;
+      }
+      .back-link:hover {
+        border-color: var(--accent-border);
+        color: var(--accent);
+      }
+      .hero {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-top: 3px solid var(--accent);
+        border-radius: 14px;
+        padding: 24px 26px;
+        margin-bottom: 24px;
+      }
+      .eyebrow {
+        display: inline-block;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        color: var(--accent);
+        background: var(--accent-soft);
+        border: 1px solid var(--accent-border);
+        padding: 3px 9px;
+        border-radius: 999px;
+        margin-bottom: 12px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: clamp(24px, 4vw, 32px);
+        line-height: 1.2;
+        color: #fafafa;
+      }
+      .subtitle {
+        margin: 0;
+        color: var(--muted);
+        font-size: 14px;
+      }
+      .meta {
+        margin-top: 12px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 12px;
+        color: var(--dim);
+      }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 20px 24px;
+        margin-bottom: 16px;
+      }
+      h2 {
+        margin: 0 0 10px;
+        font-size: 17px;
+        color: #fafafa;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .num {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 12px;
+        color: var(--accent);
+        background: var(--accent-soft);
+        border: 1px solid var(--accent-border);
+        padding: 2px 7px;
+        border-radius: 6px;
+      }
+      p {
+        margin: 0 0 10px;
+        font-size: 14px;
+        color: #d4d4d8;
+      }
+      p:last-child {
+        margin-bottom: 0;
+      }
+      ul {
+        margin: 8px 0 0;
+        padding-left: 20px;
+      }
+      li {
+        margin-bottom: 6px;
+        font-size: 14px;
+        color: #d4d4d8;
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 12px;
+        background: #1f1f24;
+        border: 1px solid var(--border);
+        padding: 1px 6px;
+        border-radius: 5px;
+        color: var(--accent);
+      }
+      .callout {
+        margin-top: 10px;
+        padding: 12px 14px;
+        border-radius: 8px;
+        background: rgba(16, 185, 129, 0.08);
+        border: 1px solid rgba(16, 185, 129, 0.25);
+        color: #a7f3d0;
+        font-size: 13px;
+      }
+      footer {
+        margin-top: 32px;
+        padding-top: 18px;
+        border-top: 1px solid var(--border);
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 12px;
+        font-size: 12px;
+        color: var(--dim);
+      }
+      footer a {
+        color: var(--muted);
+        text-decoration: none;
+      }
+      footer a:hover {
+        color: var(--accent);
+      }
+      [data-lang="en"] {
+        display: none;
+      }
+      html[lang="en"] [data-lang="hr"] {
+        display: none;
+      }
+      html[lang="en"] [data-lang="en"] {
+        display: block;
+      }
+      html[lang="en"] span[data-lang="en"],
+      html[lang="en"] a[data-lang="en"] {
+        display: inline;
+      }
+      html[lang="hr"] span[data-lang="hr"],
+      html[lang="hr"] a[data-lang="hr"] {
+        display: inline;
+      }
+      @media (max-width: 600px) {
+        .container {
+          padding: 20px 14px 48px;
+        }
+        .hero,
+        .card {
+          padding: 18px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <header class="topbar">
+        <a href="/" class="brand">
+          <img src="/favicon.svg" alt="ErgVibe" width="26" height="26" />
+          <span>ERG<span class="brand-accent">VIBE</span></span>
+        </a>
+        <div class="controls">
+          <div class="lang-switch" role="group" aria-label="Language">
+            <button type="button" class="lang-btn active" id="btn-hr" onclick="setLang('hr')">HR</button>
+            <button type="button" class="lang-btn" id="btn-en" onclick="setLang('en')">EN</button>
+          </div>
+          <a href="/" class="back-link">
+            <span data-lang="hr">← Natrag u ErgVibe</span>
+            <span data-lang="en">← Back to ErgVibe</span>
+          </a>
+        </div>
+      </header>
+
+      <section class="hero">
+        <div class="eyebrow">
+          <span data-lang="hr">Privatnost &amp; Sigurnost Podataka</span>
+          <span data-lang="en">Privacy &amp; Data Protection</span>
+        </div>
+        <h1>
+          <span data-lang="hr">Pravila privatnosti</span>
+          <span data-lang="en">Privacy Policy</span>
+        </h1>
+        <p class="subtitle" data-lang="hr">
+          ErgVibe je aplikacija za upravljanje pametnim biciklističkim trenažerima, telemetriju u stvarnom vremenu i planiranje treninga. Privatnost vaših podataka je ključna u svakom dijelu sustava.
+        </p>
+        <p class="subtitle" data-lang="en">
+          ErgVibe is an indoor cycling smart trainer control, live telemetry, and training analytics application. Protecting your privacy is built into every layer of the platform.
+        </p>
+        <div class="meta">
+          <span data-lang="hr">Zadnje ažuriranje: Prosinac 2026 · ergvibe.vercel.app</span>
+          <span data-lang="en">Last updated: December 2026 · ergvibe.vercel.app</span>
+        </div>
+      </section>
+
+      <article class="card">
+        <h2>
+          <span class="num">01</span>
+          <span data-lang="hr">Koje podatke prikupljamo</span>
+          <span data-lang="en">Data We Collect</span>
+        </h2>
+        <div data-lang="hr">
+          <p>Prikupljamo isključivo podatke potrebne za rad korisničkog računa i sinkronizaciju vaših treninga:</p>
+          <ul>
+            <li><strong>Podaci za prijavu:</strong> email adresa i prikazno ime (putem email registracije, Google prijave ili Intervals.icu OAuth prijave).</li>
+            <li><strong>Atletski profil i treninzi (opcionalno):</strong> FTP, težina, zone pulsa, prilagođeni treninzi, bilješke i dovršene vožnje koje sami spremite ili zabilježite u aplikaciji.</li>
+            <li><strong>Način rada bez prijave (Gost):</strong> aplikaciju možete koristiti i kao Gost bez kreiranja računa; u tom slučaju svi se podaci spremaju isključivo lokalno u vašem pregledniku.</li>
+          </ul>
+        </div>
+        <div data-lang="en">
+          <p>We collect only the information required to operate your account and sync your training data:</p>
+          <ul>
+            <li><strong>Account details:</strong> email address and display name (via email sign-up, Google Sign-In, or Intervals.icu OAuth).</li>
+            <li><strong>Athlete profile &amp; workouts (optional):</strong> FTP, body weight, heart-rate zones, custom workouts, and completed ride logs you choose to save or record.</li>
+            <li><strong>Guest mode:</strong> you may use ErgVibe as a Guest without creating an account; all data remains strictly local in your browser storage.</li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="card">
+        <h2>
+          <span class="num">02</span>
+          <span data-lang="hr">Korištenje Google korisničkih podataka</span>
+          <span data-lang="en">Use of Google User Data</span>
+        </h2>
+        <div data-lang="hr">
+          <p>Prilikom prijave putem Google računa (Google OAuth), ErgVibe traži isključivo osnovne ne-osjetljive dozvole: <code>openid</code>, <code>email</code> i <code>profile</code>.</p>
+          <ul>
+            <li>Koristimo isključivo vašu email adresu i ime za autentifikaciju i inicijalno postavljanje imena profila u ErgVibe aplikaciji.</li>
+            <li>Nemamo pristup vašem Gmailu, Google Disku, Kalendaru niti drugim Google servisima.</li>
+            <li>Ne prodajemo, ne iznajmljujemo i ne dijelimo vaše Google korisničke podatke s oglašivačima ili trećim stranama.</li>
+          </ul>
+          <div class="callout">
+            Korištenje i prijenos podataka primljenih s Google API-ja u skladu je s pravilima <strong>Google API Services User Data Policy</strong>, uključujući zahtjeve ograničenog korištenja (Limited Use).
+          </div>
+        </div>
+        <div data-lang="en">
+          <p>When you sign in with Google (Google OAuth), ErgVibe requests only basic non-sensitive scopes: <code>openid</code>, <code>email</code>, and <code>profile</code>.</p>
+          <ul>
+            <li>We use only your email address and display name to authenticate your session and initialize your ErgVibe profile name.</li>
+            <li>We never access your Gmail, Google Drive, Google Calendar, or other Google services.</li>
+            <li>We never sell, rent, or share Google user data with advertisers, data brokers, or third parties.</li>
+          </ul>
+          <div class="callout">
+            ErgVibe's use and transfer of information received from Google APIs adheres to the <strong>Google API Services User Data Policy</strong>, including the Limited Use requirements.
+          </div>
+        </div>
+      </article>
+
+      <article class="card">
+        <h2>
+          <span class="num">03</span>
+          <span data-lang="hr">Opcionalne integracije i lokalni senzori</span>
+          <span data-lang="en">Optional Integrations &amp; Local Sensors</span>
+        </h2>
+        <div data-lang="hr">
+          <ul>
+            <li><strong>Web Bluetooth (BLE) senzori:</strong> komunikacija s trenažerima, mjeračima snage, senzorima pulsa i mjenjačima odvija se izravno lokalno između vašeg uređaja i trenažera.</li>
+            <li><strong>Intervals.icu i Strava (opcionalno):</strong> povezuju se samo na vaš izričit zahtjev. Strava integracija koristi jednosmjerni prijenos vaših završenih <code>.FIT</code> vožnji iz ErgVibe-a na Stravu, bez čitanja vaše Strava povijesti.</li>
+            <li><strong>AI Trener (Google Gemini):</strong> analiza treninga i planiranje šalju upit isključivo kada vi pokrenete AI razgovor ili analizu.</li>
+          </ul>
+        </div>
+        <div data-lang="en">
+          <ul>
+            <li><strong>Web Bluetooth (BLE) sensors:</strong> trainer, power meter, heart-rate, and virtual shifter communication runs strictly locally between your browser/desktop app and your hardware.</li>
+            <li><strong>Intervals.icu &amp; Strava (optional):</strong> connected only when you explicitly authorize them. Strava uses one-way upload of completed ErgVibe <code>.FIT</code> rides and never reads your Strava activity feed.</li>
+            <li><strong>AI Coach (Google Gemini):</strong> training prompts and context are transmitted only when you explicitly request an AI chat or workout analysis.</li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="card">
+        <h2>
+          <span class="num">04</span>
+          <span data-lang="hr">Pohrana podataka i sigurnost</span>
+          <span data-lang="en">Storage &amp; Security</span>
+        </h2>
+        <div data-lang="hr">
+          <p>Podaci prijavljenih korisnika pohranjuju se u zaštićenoj <strong>Supabase</strong> bazi podataka s enkripcijom u prijenosu (HTTPS/TLS) i kontrolom pristupa na razini retka (Row-Level Security), tako da svaki korisnik može pristupiti isključivo vlastitim podacima.</p>
+          <p>OAuth pristupni tokeni za Stravu i Intervals.icu čuvaju se lokalno u vašem pregledniku, a ne kao javno čitljivi metapodaci korisničkog profila.</p>
+        </div>
+        <div data-lang="en">
+          <p>Signed-in account data is stored in a secured <strong>Supabase</strong> database encrypted in transit (HTTPS/TLS) with Row-Level Security (RLS) ensuring each user can access only their own records.</p>
+          <p>Integration OAuth tokens for Strava and Intervals.icu are kept locally in your browser rather than stored inside user account metadata.</p>
+        </div>
+      </article>
+
+      <article class="card">
+        <h2>
+          <span class="num">05</span>
+          <span data-lang="hr">Vaša prava, izvoz i brisanje podataka</span>
+          <span data-lang="en">Your Controls, Export &amp; Data Deletion</span>
+        </h2>
+        <div data-lang="hr">
+          <ul>
+            <li>Sve zabilježene vožnje možete u svakom trenutku preuzeti kao standardne <code>.FIT</code> datoteke.</li>
+            <li>Integracije sa Stravom i Intervals.icu možete odspojiti jednim klikom u kartici <strong>Postavke → Integracije</strong>.</li>
+            <li>Lokalne podatke preglednika možete izbrisati čišćenjem pohrane stranice, a za trajno brisanje računa u oblaku možete nam se javiti putem GitHub repozitorija projekta.</li>
+          </ul>
+        </div>
+        <div data-lang="en">
+          <ul>
+            <li>You can export your recorded rides at any time as standard <code>.FIT</code> files.</li>
+            <li>You can disconnect Strava or Intervals.icu in one click from <strong>Settings → Connections</strong>.</li>
+            <li>Local guest/browser data can be cleared in your browser settings, and cloud account deletion can be requested anytime via the project's GitHub repository.</li>
+          </ul>
+        </div>
+      </article>
+
+      <footer>
+        <span>ErgVibe · Indoor Cycling Telemetry</span>
+        <div>
+          <a href="/">ergvibe.vercel.app</a>
+          <span> · </span>
+          <a href="https://github.com/mrv311/ai-trener-dashboard" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </div>
+      </footer>
+    </div>
+
+    <script>
+      function setLang(lang) {
+        var next = lang === 'en' ? 'en' : 'hr';
+        document.documentElement.lang = next;
+        document.getElementById('btn-hr').classList.toggle('active', next === 'hr');
+        document.getElementById('btn-en').classList.toggle('active', next === 'en');
+      }
+      (function initLang() {
+        var saved = '';
+        try {
+          saved = localStorage.getItem('ergvibe_language') || '';
+        } catch (e) {}
+        if (saved === 'en' || saved === 'hr') {
+          setLang(saved);
+          return;
+        }
+        var nav = (navigator.language || '').toLowerCase();
+        setLang(nav.indexOf('hr') === 0 ? 'hr' : 'en');
+      })();
+    </script>
+  </body>
+</html>

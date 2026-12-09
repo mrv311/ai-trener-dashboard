@@ -3,6 +3,7 @@ import { supabase } from '../services/supabaseClient';
 import { Mail, Lock, Loader2, AlertCircle, CheckCircle2, Bluetooth, Cpu, Sparkles, Download, ArrowRight, Link as LinkIcon, X } from 'lucide-react';
 import BrandLogo from './BrandLogo';
 import { startIntervalsOAuth } from '../services/intervalsOAuth';
+import GoogleSignInButton from './GoogleSignInButton';
 import { useI18n } from '../i18n/I18nContext';
 import LanguageSwitcher from '../i18n/LanguageSwitcher';
 
@@ -230,27 +231,33 @@ export default function AuthPage({ onGuestLogin, authNotice, onClearNotice, onOp
             </div>
           )}
 
-          {/* Službena 1-klik prijava putem Intervals.icu */}
-          <button
-            type="button"
-            onClick={() => {
-              setIsIntervalsLoading(true);
-              startIntervalsOAuth();
-            }}
-            disabled={isIntervalsLoading}
-            className="w-full mb-4 bg-zinc-950 hover:bg-zinc-850 text-zinc-100 border border-zinc-700/90 hover:border-volt-400/50 py-3 px-4 rounded-xl font-semibold text-xs transition-colors flex items-center justify-center gap-2.5 group cursor-pointer disabled:opacity-50"
-          >
-            {isIntervalsLoading ? (
-              <Loader2 className="w-4 h-4 animate-spin text-volt-400" />
-            ) : (
-              <LinkIcon className="w-4 h-4 text-volt-400 group-hover:scale-105 transition-transform" />
-            )}
-            <span>
-              {isIntervalsLoading
-                ? tr('Preusmjeravanje...', 'Redirecting...')
-                : tr('Prijavi se putem Intervals.icu', 'Sign in with Intervals.icu')}
-            </span>
-          </button>
+          {/* Službena 1-klik OAuth prijava (Google + Intervals.icu) */}
+          <div className="space-y-2.5 mb-4">
+            <GoogleSignInButton
+              disabled={loading || isIntervalsLoading}
+              onError={(msg) => setErrorMsg(msg)}
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setIsIntervalsLoading(true);
+                startIntervalsOAuth();
+              }}
+              disabled={loading || isIntervalsLoading}
+              className="w-full bg-zinc-950 hover:bg-zinc-850 text-zinc-100 border border-zinc-700/90 hover:border-volt-400/50 py-3 px-4 rounded-xl font-semibold text-xs transition-colors flex items-center justify-center gap-2.5 group cursor-pointer disabled:opacity-50"
+            >
+              {isIntervalsLoading ? (
+                <Loader2 className="w-4 h-4 animate-spin text-volt-400" />
+              ) : (
+                <LinkIcon className="w-4 h-4 text-volt-400 group-hover:scale-105 transition-transform" />
+              )}
+              <span>
+                {isIntervalsLoading
+                  ? tr('Preusmjeravanje...', 'Redirecting...')
+                  : tr('Prijavi se putem Intervals.icu', 'Sign in with Intervals.icu')}
+              </span>
+            </button>
+          </div>
 
           <div className="flex items-center gap-3 mb-4">
             <div className="h-px bg-zinc-800 flex-1" />
