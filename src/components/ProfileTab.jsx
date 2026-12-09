@@ -26,7 +26,9 @@ export default function ProfileTab({
   uiTheme = 'titanium',
   setUiTheme,
   uiQuietGlow = false,
-  setUiQuietGlow
+  setUiQuietGlow,
+  hideThemeSection = false,
+  embeddedInSettings = false
 }) {
   const { tr, isEn, locale } = useI18n();
   const resolveDisplayUsername = (raw) => {
@@ -175,7 +177,7 @@ export default function ProfileTab({
   };
 
   return (
-    <div className="max-w-6xl mx-auto flex flex-col gap-5 animate-in fade-in h-full pb-8">
+    <div className={`${embeddedInSettings ? 'w-full' : 'max-w-6xl mx-auto'} flex flex-col gap-5 animate-in fade-in h-full pb-8`}>
 
       {/* RAČUN I SINKRONIZACIJA OBLAKA BANNER */}
       {userId === 'guest' ? (
@@ -279,7 +281,7 @@ export default function ProfileTab({
           <div className="flex items-center gap-2.5 mb-1">
             <div className="bg-zinc-950 border border-zinc-800 p-2 rounded-lg text-volt-400"><User className="w-5 h-5" /></div>
             <h2 className="text-xl font-sans font-semibold tracking-tight text-zinc-100">
-              {tr('Profil i postavke', 'Profile & Settings')}
+              {embeddedInSettings ? tr('Profil i zone vozača', 'Rider Profile & Zones') : tr('Profil i postavke', 'Profile & Settings')}
             </h2>
           </div>
           <p className="text-zinc-400 max-w-xl text-sm leading-relaxed">
@@ -291,7 +293,7 @@ export default function ProfileTab({
         </div>
 
         <div className="relative z-10 flex items-center gap-2.5 flex-wrap sm:flex-nowrap">
-          <LanguageSwitcher />
+          {!embeddedInSettings && <LanguageSwitcher />}
           {onOpenOnboarding && (
             <button
               onClick={onOpenOnboarding}
@@ -318,7 +320,7 @@ export default function ProfileTab({
       </div>
 
       {/* VIZUALNI IDENTITET / TEMA TELEMETRIJE */}
-      {setUiTheme && (
+      {!hideThemeSection && setUiTheme && (
         <div className="carbon-panel rounded-xl p-6 flex flex-col gap-4">
           <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3 flex-wrap gap-2">
             <div className="flex items-center gap-2 text-zinc-100 font-display font-bold uppercase tracking-wide">

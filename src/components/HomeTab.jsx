@@ -139,6 +139,8 @@ export default function HomeTab({
   displayName = '',
   intervalsConnected = false,
   stravaConnected = false,
+  bleConnectedCount = 0,
+  isTrainerConnected = false,
   isDesktopApp = false,
   onSelectWorkout,
   onStartFreeRide,
@@ -275,10 +277,12 @@ export default function HomeTab({
       onClick: () => onNavigate('library'),
     },
     {
-      done: totalCompletedCount > 0,
+      done: isTrainerConnected || bleConnectedCount > 0 || totalCompletedCount > 0,
       label: tr('Spoji Bluetooth trenažer', 'Pair Bluetooth trainer'),
-      sub: tr('FTMS ERG · Zwift Click · PM', 'FTMS ERG · Zwift Click · PM'),
-      onClick: () => onNavigate('trainer'),
+      sub: isTrainerConnected
+        ? tr('Trenažer spojen · spreman', 'Trainer connected · ready')
+        : tr('FTMS ERG · Zwift Click · PM', 'FTMS ERG · Zwift Click · PM'),
+      onClick: () => onNavigate('devices'),
     },
   ];
 

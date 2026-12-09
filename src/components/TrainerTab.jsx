@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { Bluetooth, BluetoothConnected, Heart, Zap, Play, Pause, Square, FastForward, Plus, Minus, Settings2, Award, UploadCloud, CheckCircle2, Activity, X, Gamepad2, Radio, ArrowUpDown, RotateCcw, Battery, Maximize2, Minimize2, PictureInPicture2, Loader2, AlertCircle, FileText, Copy, Trash2, Search, ShieldCheck, ListChecks } from 'lucide-react';
 import TrainerModals from './trainer/TrainerModals';
 import TrainerGraph from './trainer/TrainerGraph';
@@ -57,6 +58,7 @@ import { useI18n } from '../i18n/I18nContext';
 import { tr as coreTr } from '../i18n/i18nCore.js';
 
 let sharedAudioCtx = null;
+let trainerAudioCuesEnabled = true;
 const getAudioCtx = () => {
   const AudioContext = window.AudioContext || window.webkitAudioContext;
   if (!AudioContext) return null;
@@ -69,7 +71,8 @@ const getAudioCtx = () => {
   return sharedAudioCtx;
 };
 
-const playBeep = (freq = 800, duration = 0.2) => {
+const playBeep = (freq = 800, duration = 0.2, force = false) => {
+  if (!force && !trainerAudioCuesEnabled) return;
   try {
     const ctx = getAudioCtx();
     if (!ctx) return;
@@ -94,6 +97,7 @@ const playBeep = (freq = 800, duration = 0.2) => {
 
 // Kratki elektronički Di2 / AXS zvuk promjene brzine
 const playShiftSound = (direction = 'up') => {
+  if (!trainerAudioCuesEnabled) return;
   try {
     const ctx = getAudioCtx();
     if (!ctx) return;
@@ -293,10 +297,21 @@ export default function TrainerTab({
   onFullscreenChange,
   recoveryRequest = null,
   onRecoveryConsumed,
-  onActiveSessionPersisted
+  onActiveSessionPersisted,
+  bleControllerRef = null,
+  onBleStatusChange = null,
+  isSettingsDevicesActive = false,
+  powerSmoothingSec = 3,
+  intervalBeepsEnabled = true
 }) {
   const { isEn, locale, tr, tStep } = useI18n();
   const [isPlaying, setIsPlaying] = useState(false);
+
+  trainerAudioCuesEnabled = intervalBeepsEnabled !== false;
+  useEffect(() => {
+    trainerAudioCuesEnabled = intervalBeepsEnabled !== false;
+  }, [intervalBeepsEnabled]);
+  const effectiveSmoothingSec = [1, 3, 5, 10].includes(Number(powerSmoothingSec)) ? Number(powerSmoothingSec) : 3;
 
   const displayStepName = (name) => {
     if (!name) return '';
@@ -1318,7 +1333,7 @@ export default function TrainerTab({
   useEffect(() => {
     pidController.reset();
     displayRollingRef.current = [];
-  }, [powerMatchEnabled, usePmAsPrimary, pmDoublePower]);
+  }, [powerMatchEnabled, usePmAsPrimary, pmDoublePower, effectiveSmoothingSec]);
 
   let currentStepIndex = 0;
   let timeAccumulated = 0;
@@ -1572,7 +1587,7 @@ export default function TrainerTab({
     return `${Math.round((nextStep.power / 100) * ftpValue * (ergIntensity / 100))} W`;
   }, [currentStepIndex, workoutRecipe, ftpValue, ergIntensity]);
 
-  // Konzistentan 3-sekundni zaglađeni prikaz isključivo s aktivnog izvora snage (nikada ne miješa Trenažer i PM)
+  // Konzistentan zaglađeni prikaz (1s/3s/5s/10s) isključivo s aktivnog izvora snage (nikada ne miješa Trenažer i PM)
   const displayPower = useMemo(() => {
     const rawActive = usePmAsPrimary
       ? effectivePmPower
@@ -1583,12 +1598,21 @@ export default function TrainerTab({
       return 0;
     }
 
+    if (effectiveSmoothingSec <= 1) {
+      displayRollingRef.current = [];
+      return Math.round(rawActive);
+    }
+
+    const now = Date.now();
+    const cutoff = now - effectiveSmoothingSec * 1000;
     const buf = displayRollingRef.current;
-    buf.push(rawActive);
-    if (buf.length > 3) buf.shift();
-    const sum = buf.reduce((acc, v) => acc + v, 0);
+    buf.push({ ts: now, val: rawActive });
+    while (buf.length > 1 && (buf[0].ts < cutoff || buf.length > 60)) {
+      buf.shift();
+    }
+    const sum = buf.reduce((acc, item) => acc + item.val, 0);
     return Math.round(sum / buf.length);
-  }, [usePmAsPrimary, effectivePmPower, currentPower, isPowerConnected]);
+  }, [usePmAsPrimary, effectivePmPower, currentPower, isPowerConnected, effectiveSmoothingSec]);
 
   const displayHR = isHrConnected ? currentHR : 0;
   const displayCadence = currentCadence;
@@ -4540,6 +4564,109 @@ export default function TrainerTab({
     }
   };
 
+  if (bleControllerRef) {
+    bleControllerRef.current = {
+      connectTrainer,
+      connectPowerMeter,
+      connectPowerMeterAll: () => connectPowerMeterDirect(true),
+      connectHR,
+      connectZwiftClick,
+      connectObc,
+      connectObcAll: () => connectObcDirect(true),
+      triggerAutoBle: handleAutoBlePrimaryClick,
+      enableAutoBleSetup: handleEnableAutoBleSetup,
+      stopAutoBle: () => stopAutoBleScan('user_stop'),
+      toggleAutoBleEnabled,
+      forgetKnownDevice: handleForgetKnownDevice,
+      clearKnownDevices: handleClearKnownDevices,
+      togglePowerMatch: () => { setPowerMatchEnabled(prev => !prev); pidController.reset(); },
+      togglePmDoublePower,
+      toggleAutoPause,
+      toggleResPhysicsMode,
+      toggleClickSwap: () => zwiftClickRef.current?.toggleSwapButtons(),
+      toggleObcHaptics: () => obcRef.current?.toggleHaptics(),
+      toggleObcSwap: () => obcRef.current?.toggleSwapShiftButtons(),
+      openBleDiagnosticModal,
+      dismissBleError: () => setBleErrorBanner(null),
+      testBeep: () => playBeep(880, 0.16, true),
+    };
+  }
+
+  const livePowerForSettings = isSettingsDevicesActive ? displayPower : 0;
+  const liveHrForSettings = isSettingsDevicesActive ? displayHR : 0;
+  const liveCadenceForSettings = isSettingsDevicesActive ? displayCadence : 0;
+  const localizedTrainerName = localizeSensorName(trainerDeviceName);
+  const bleConnectedCount =
+    (isPowerConnected ? 1 : 0) +
+    (isPmConnected ? 1 : 0) +
+    (isHrConnected ? 1 : 0) +
+    (zwiftClickState.connected ? 1 : 0) +
+    (obcState.connected ? 1 : 0);
+
+  useEffect(() => {
+    if (typeof onBleStatusChange !== 'function') return;
+    onBleStatusChange({
+      isPowerConnected,
+      trainerDeviceName: localizedTrainerName,
+      ftmsStatus,
+      isPmConnected,
+      pmDeviceName,
+      pmBatteryLevel,
+      powerMatchEnabled,
+      pmDoublePower,
+      halfPowerDetected,
+      isHrConnected,
+      zwiftClickState,
+      obcState,
+      bleConnectingType,
+      bleErrorBanner,
+      autoBleEnabled,
+      autoBleStatus,
+      knownBleDevices,
+      autoBleCaps,
+      browserBleFlagUrl,
+      isDesktopApp,
+      autoPauseEnabled,
+      resPhysicsMode,
+      hasRecentBleError,
+      bleLogCount: bleLogs.length,
+      connectedCount: bleConnectedCount,
+      livePower: livePowerForSettings,
+      liveHr: liveHrForSettings,
+      liveCadence: liveCadenceForSettings,
+    });
+  }, [
+    onBleStatusChange,
+    isPowerConnected,
+    localizedTrainerName,
+    ftmsStatus,
+    isPmConnected,
+    pmDeviceName,
+    pmBatteryLevel,
+    powerMatchEnabled,
+    pmDoublePower,
+    halfPowerDetected,
+    isHrConnected,
+    zwiftClickState,
+    obcState,
+    bleConnectingType,
+    bleErrorBanner,
+    autoBleEnabled,
+    autoBleStatus,
+    knownBleDevices,
+    autoBleCaps,
+    browserBleFlagUrl,
+    isDesktopApp,
+    autoPauseEnabled,
+    resPhysicsMode,
+    hasRecentBleError,
+    bleLogs.length,
+    bleConnectedCount,
+    livePowerForSettings,
+    liveHrForSettings,
+    liveCadenceForSettings,
+  ]);
+
   return (
     <div className="w-full max-w-[1800px] mx-auto flex flex-col flex-1 md:h-full gap-1.5 md:gap-2 xl:gap-2.5 short:gap-1.5 vshort:gap-1 animate-in fade-in relative px-1 md:px-2 min-h-0">
 
@@ -4720,8 +4847,8 @@ export default function TrainerTab({
         </div>
       )}
 
-      {/* MODAL: ERGVIBE DESKTOP BLE SKENER (z-[130], radi i unutar TV Fullscreena!) */}
-      {isDesktopApp && desktopBlePicker.open && (
+      {/* MODAL: ERGVIBE DESKTOP BLE SKENER (z-[130], radi i iz Postavki i unutar TV Fullscreena!) */}
+      {isDesktopApp && desktopBlePicker.open && typeof document !== 'undefined' && createPortal(
         <div className="fixed inset-0 z-[130] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150">
           <div className="carbon-panel border-sky-400/45 rounded-2xl p-5 max-w-md w-full shadow-2xl space-y-4">
             <div className="flex items-start justify-between gap-3">
@@ -4819,11 +4946,12 @@ export default function TrainerTab({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* MODAL: BLE DIJAGNOSTIKA, LOGOVI I FAVERO ASSIOMA FALLBACK */}
-      {showBleLogModal && (
+      {showBleLogModal && typeof document !== 'undefined' && createPortal(
         <div className="fixed inset-0 z-[120] bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 md:p-6 animate-in fade-in duration-150">
           <div className="carbon-panel border-violet-400/40 rounded-2xl p-4 md:p-5 max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl flex flex-col gap-3">
             <div className="flex items-start justify-between gap-3 shrink-0">
@@ -5184,7 +5312,8 @@ export default function TrainerTab({
               </span>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       <TrainerModals
@@ -6343,6 +6472,9 @@ export default function TrainerTab({
                 {usePmAsPrimary
                   ? `${tr('PM Snaga', 'PM Power')}${pmDoublePower ? ' (×2)' : ''}`
                   : (isPowerConnected ? tr('Snaga trenažera', 'Trainer Power') : tr('Snaga', 'Power'))}
+              </span>
+              <span className="text-[10px] font-mono text-zinc-500 bg-zinc-950/80 border border-zinc-800/80 px-1.5 py-0.5 rounded">
+                {effectiveSmoothingSec}s
               </span>
               {powerMatchEnabled && isPmConnected && !(halfPowerDetected && !pmDoublePower) && (
                 <span className="inline-flex items-center gap-1 bg-zinc-950/90 text-zinc-300 text-[10px] font-mono font-medium px-1.5 py-0.5 rounded border border-zinc-800">

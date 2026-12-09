@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   Activity, Calendar as CalendarIcon,
-  User, Loader2, Monitor, LogOut, Link as LinkIcon,
-  MoreHorizontal, X, Database, ClipboardList, PanelLeftClose, PanelLeftOpen,
+  Loader2, Monitor, LogOut, Settings, Bluetooth, BluetoothConnected,
+  MoreHorizontal, X, Database, PanelLeftClose, PanelLeftOpen,
   LogIn, Sparkles, RefreshCw, CheckCircle2, AlertCircle, RotateCcw, Play, Download, BookOpen, Home
 } from 'lucide-react';
 
@@ -10,8 +10,7 @@ import HomeTab from './components/HomeTab';
 import CalendarTab from './components/CalendarTab';
 import TrainerTab from './components/TrainerTab';
 import FitnessTab from './components/FitnessTab';
-import ProfileTab from './components/ProfileTab';
-import ConnectionsTab from './components/ConnectionsTab';
+import SettingsTab from './components/SettingsTab';
 import LibraryTab from './components/LibraryTab';
 import AICoachTab from './components/AICoachTab';
 import LandingPage from './components/LandingPage';
@@ -56,8 +55,7 @@ const TAB_CONFIG = {
   trainer: { labelHr: 'Trenažer · Cockpit', labelEn: 'Smart Trainer · Cockpit', shortHr: 'Trenažer', shortEn: 'Trainer', code: 'ERG', icon: <Monitor />, component: TrainerTab },
   aiCoach: { labelHr: 'AI Fiziolog & Planer', labelEn: 'AI Physiologist & Planner', shortHr: 'AI Trener', shortEn: 'AI Coach', code: 'LAB', icon: <Sparkles />, component: AICoachTab },
   fitness: { labelHr: 'Kondicija & Forma (PMC)', labelEn: 'Fitness & Form (PMC)', shortHr: 'Kondicija', shortEn: 'Fitness', code: 'PMC', icon: <Activity />, component: FitnessTab },
-  profile: { labelHr: 'Profil & Zone Vozača', labelEn: 'Rider Profile & Zones', shortHr: 'Profil', shortEn: 'Profile', code: 'ATH', icon: <User />, component: ProfileTab },
-  connections: { labelHr: 'Senzori & API Veze', labelEn: 'Sensors & API Connections', shortHr: 'API Veze', shortEn: 'Connections', code: 'SYS', icon: <LinkIcon />, component: ConnectionsTab }
+  settings: { labelHr: 'Postavke & Uređaji', labelEn: 'Settings & Devices', shortHr: 'Postavke', shortEn: 'Settings', code: 'SET', icon: <Settings />, component: SettingsTab }
 };
 
 export default function App() {
@@ -84,6 +82,11 @@ export default function App() {
   );
   const [uiTheme, setUiTheme] = useLocalStorage('ergvibe_ui_theme', 'titanium');
   const [uiQuietGlow, setUiQuietGlow] = useLocalStorage('ergvibe_ui_quiet_glow', false);
+  const [settingsSection, setSettingsSection] = useState('devices');
+  const [powerSmoothingSec, setPowerSmoothingSec] = useLocalStorage('ergvibe_power_smoothing_sec', 3);
+  const [intervalBeepsEnabled, setIntervalBeepsEnabled] = useLocalStorage('ergvibe_interval_beeps', true);
+  const trainerBleControllerRef = useRef(null);
+  const [bleStatus, setBleStatus] = useState(null);
 
   // Jednokratna migracija zadanog akcenta s bivšeg kiselog 'volt' na mirni 'titanium'
   // (korisnici i dalje mogu ručno vratiti 'volt' ili bilo koju drugu temu u Profilu)
@@ -193,7 +196,8 @@ export default function App() {
     if (oauthError && isStravaCallback) {
       const cleanUrl = window.location.origin + window.location.pathname;
       window.history.replaceState(null, '', cleanUrl);
-      setActiveTab('connections');
+      setSettingsSection('connections');
+      setActiveTab('settings');
       setAuthNotice({
         type: 'error',
         text:
@@ -219,7 +223,8 @@ export default function App() {
         .then(async (stravaConn) => {
           // Strava OAuth tokene čuvamo isključivo lokalno u pregledniku (nikada u Supabase user_metadata)
           setStravaConnection(stravaConn);
-          setActiveTab('connections');
+          setSettingsSection('connections');
+      setActiveTab('settings');
 
           const { data: sessionData } = await supabase.auth.getSession();
           const activeSession = sessionData?.session;
@@ -242,7 +247,8 @@ export default function App() {
         })
         .catch((err) => {
           console.error('[Strava OAuth] Greška pri obradi autorizacije:', err);
-          setActiveTab('connections');
+          setSettingsSection('connections');
+      setActiveTab('settings');
           setAuthNotice({
             type: 'error',
             text: tr(`Greška pri povezivanju sa Stravom: ${err.message}`, `Strava connection error: ${err.message}`)
@@ -623,7 +629,12 @@ export default function App() {
   }, [isLoading, error, intervalsId, intervalsKey, intervalsConnected]);
 
   const handleTabChange = (tab) => {
-    setActiveTab(tab);
+    if (tab === 'profile' || tab === 'connections' || tab === 'devices' || tab === 'display' || tab === 'help') {
+      setSettingsSection(tab);
+      setActiveTab('settings');
+    } else {
+      setActiveTab(tab);
+    }
     setIsMobileMenuOpen(false);
     if (mainContentRef.current) {
       mainContentRef.current.scrollTop = 0;
@@ -830,7 +841,7 @@ export default function App() {
 
         {/* Navigation */}
         <nav className="mt-2.5 short:mt-1.5 flex-1 px-2 space-y-0.5 overflow-y-auto hide-scrollbar">
-          {['home', 'calendar', 'library', 'trainer', 'aiCoach', 'fitness', 'profile'].map(tabId => (
+          {['home', 'calendar', 'library', 'trainer', 'aiCoach', 'fitness'].map(tabId => (
             <NavItem
               key={tabId}
               icon={TABS[tabId].icon}
@@ -917,19 +928,27 @@ export default function App() {
           </button>
 
           <button
-            onClick={() => handleTabChange('connections')}
-            title={tr('API Veze & Integracije', 'API Connections & Integrations')}
+            onClick={() => handleTabChange('settings')}
+            title={tr('Postavke, BLE uređaji, Profil i Integracije', 'Settings, BLE Devices, Profile & Integrations')}
             className={`w-full flex items-center justify-center md:justify-start px-0 md:px-2.5 py-2 short:py-1.5 rounded-lg transition-all ${
-              activeTab === 'connections'
+              activeTab === 'settings'
                 ? 'bg-zinc-800/80 text-zinc-100 font-semibold'
                 : 'text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-200'
             }`}
           >
-            <LinkIcon className={`w-4 h-4 shrink-0 ${activeTab === 'connections' ? 'text-volt-400' : 'text-zinc-500'}`} />
+            <Settings className={`w-4 h-4 shrink-0 ${activeTab === 'settings' ? 'text-volt-400' : 'text-zinc-500'}`} />
             {!isSidebarCollapsed && (
               <span className="ml-2.5 text-xs font-medium flex-1 text-left flex items-center justify-between">
-                <span>{tr('Integracije', 'Connections')}</span>
-                <span className={`w-1.5 h-1.5 rounded-full ${intervalsConnected ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
+                <span>{tr('Postavke', 'Settings')}</span>
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    bleStatus?.autoBleStatus?.active
+                      ? 'bg-sky-400 animate-pulse'
+                      : (bleStatus?.connectedCount || 0) > 0 || intervalsConnected
+                      ? 'bg-emerald-400'
+                      : 'bg-zinc-600'
+                  }`}
+                />
               </span>
             )}
           </button>
@@ -975,6 +994,47 @@ export default function App() {
                 <span className="hidden sm:inline">{tr('Desktop App', 'Desktop App')}</span>
               </button>
             )}
+
+            {/* Brzi live status BLE senzora (vodi ravno u Postavke -> Uređaji) */}
+            <button
+              type="button"
+              onClick={() => handleTabChange('devices')}
+              title={
+                bleStatus?.autoBleStatus?.active
+                  ? tr('Auto-BLE skenira senzore — klikni za Postavke → Uređaji', 'Auto-BLE is scanning — click for Settings → Devices')
+                  : (bleStatus?.connectedCount || 0) > 0
+                  ? tr('Spojeno BLE uređaja: {count} — klikni za upravljanje', 'Connected BLE devices: {count} — click to manage', { count: bleStatus.connectedCount })
+                  : tr('Spoji Bluetooth trenažer i senzore (Postavke → Uređaji)', 'Pair Bluetooth trainer & sensors (Settings → Devices)')
+              }
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                bleStatus?.autoBleStatus?.active
+                  ? 'bg-sky-500/15 text-sky-300 border-sky-400/45'
+                  : (bleStatus?.connectedCount || 0) > 0
+                  ? 'bg-emerald-500/12 text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/18'
+                  : activeTab === 'settings' && settingsSection === 'devices'
+                  ? 'bg-volt-400/15 text-volt-300 border-volt-400/40'
+                  : 'bg-zinc-900 hover:bg-zinc-850 text-zinc-300 hover:text-zinc-100 border-zinc-800 hover:border-zinc-700'
+              }`}
+            >
+              {bleStatus?.autoBleStatus?.active ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 text-sky-400 animate-spin shrink-0" />
+                  <span className="hidden sm:inline font-mono text-[11px] font-semibold">Auto-BLE</span>
+                </>
+              ) : (bleStatus?.connectedCount || 0) > 0 ? (
+                <>
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                  <BluetoothConnected className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span className="font-mono text-[11px] font-semibold">BLE {bleStatus.connectedCount}</span>
+                </>
+              ) : (
+                <>
+                  <span className="w-1.5 h-1.5 rounded-full bg-zinc-600 shrink-0" />
+                  <Bluetooth className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                  <span className="hidden sm:inline">{tr('Senzori', 'Sensors')}</span>
+                </>
+              )}
+            </button>
 
             {/* Brzi telemetrijski čip na većim ekranima */}
             <div
@@ -1078,6 +1138,8 @@ export default function App() {
                 displayName={isDefaultGuestName ? '' : displayName}
                 intervalsConnected={intervalsConnected}
                 stravaConnected={Boolean(stravaConnection?.accessToken)}
+                bleConnectedCount={bleStatus?.connectedCount || 0}
+                isTrainerConnected={Boolean(bleStatus?.isPowerConnected)}
                 isDesktopApp={isDesktopApp}
                 onSelectWorkout={handleLaunchWorkoutInTrainer}
                 onStartFreeRide={() => {
@@ -1135,6 +1197,11 @@ export default function App() {
                 recoveryRequest={recoveryRequest}
                 onRecoveryConsumed={handleClearRecoveryRequest}
                 onActiveSessionPersisted={handleActiveSessionPersisted}
+                bleControllerRef={trainerBleControllerRef}
+                onBleStatusChange={setBleStatus}
+                isSettingsDevicesActive={activeTab === 'settings' && settingsSection === 'devices'}
+                powerSmoothingSec={powerSmoothingSec}
+                intervalBeepsEnabled={intervalBeepsEnabled}
                 onClose={() => { setSelectedWorkout(null); handleTabChange('calendar'); }}
               />
             </div>
@@ -1176,8 +1243,24 @@ export default function App() {
                 isAdmin={isAdmin}
               />
             )}
-            {activeTab === 'profile' && (
-              <ProfileTab
+            {activeTab === 'settings' && (
+              <SettingsTab
+                activeSection={settingsSection}
+                onSectionChange={setSettingsSection}
+                bleStatus={bleStatus}
+                bleControllerRef={trainerBleControllerRef}
+                powerSmoothingSec={powerSmoothingSec}
+                setPowerSmoothingSec={setPowerSmoothingSec}
+                intervalBeepsEnabled={intervalBeepsEnabled}
+                setIntervalBeepsEnabled={setIntervalBeepsEnabled}
+                uiTheme={uiTheme}
+                setUiTheme={setUiTheme}
+                uiQuietGlow={uiQuietGlow}
+                setUiQuietGlow={setUiQuietGlow}
+                isDesktopApp={isDesktopApp}
+                onOpenDesktopModal={!isDesktopApp ? () => setShowDesktopModal(true) : undefined}
+                onOpenLandingGuide={() => setShowLandingOverlay(true)}
+                onOpenTrainer={() => handleTabChange('trainer')}
                 profile={athleteProfile}
                 setProfile={setAthleteProfile}
                 workouts={workouts}
@@ -1187,30 +1270,18 @@ export default function App() {
                 intervalsKey={intervalsKey}
                 intervalsConnected={intervalsConnected}
                 athleteInfo={athleteInfo}
-                uiTheme={uiTheme}
-                setUiTheme={setUiTheme}
-                uiQuietGlow={uiQuietGlow}
-                setUiQuietGlow={setUiQuietGlow}
                 onOpenAuthModal={() => setShowAuthModal(true)}
                 onOpenOnboarding={() => setShowOnboardingModal(true)}
                 onNavigateToCalendar={() => handleTabChange('calendar')}
-              />
-            )}
-            {activeTab === 'connections' && (
-              <ConnectionsTab
                 connectionStatus={connectionStatus}
                 connectionError={error}
-                intervalsId={intervalsId}
                 setId={handleSetIntervalsId}
-                intervalsKey={intervalsKey}
                 setKey={handleSetIntervalsKey}
-                onSave={fetchWorkouts}
-                onDisconnect={handleIntervalsDisconnect}
+                onSaveIntervals={fetchWorkouts}
+                onDisconnectIntervals={handleIntervalsDisconnect}
                 stravaConnection={stravaConnection}
                 onUpdateStravaConnection={handleUpdateStravaConnection}
                 onDisconnectStrava={handleStravaDisconnect}
-                userId={currentUserId}
-                athleteInfo={athleteInfo}
               />
             )}
           </div>
@@ -1223,7 +1294,7 @@ export default function App() {
             <MobileTab icon={<CalendarIcon />} label={TABS.calendar.shortLabel} active={activeTab === 'calendar'} onClick={() => handleTabChange('calendar')} />
             <MobileTab icon={<Monitor />} label={TABS.trainer.shortLabel} live={isTrainerPlaying} active={activeTab === 'trainer'} onClick={() => handleTabChange('trainer')} />
             <MobileTab icon={<Sparkles />} label={TABS.aiCoach.shortLabel} live={isAiCoachBusy} active={activeTab === 'aiCoach'} onClick={() => handleTabChange('aiCoach')} />
-            <MobileTab icon={<MoreHorizontal />} label={tr('Više', 'More')} active={['fitness', 'library', 'profile', 'connections'].includes(activeTab) || isMobileMenuOpen} onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} />
+            <MobileTab icon={<MoreHorizontal />} label={tr('Više', 'More')} active={['fitness', 'library', 'settings'].includes(activeTab) || isMobileMenuOpen} onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} />
           </div>
         </div>
 
@@ -1264,9 +1335,21 @@ export default function App() {
               )}
 
               <div className="grid grid-cols-2 gap-2.5 mb-3">
-                {['fitness', 'library', 'profile', 'connections'].map(tabId => (
+                {['fitness', 'library'].map(tabId => (
                   <MobileMenuGridBtn key={tabId} icon={TABS[tabId].icon} label={TABS[tabId].shortLabel} active={activeTab === tabId} onClick={() => handleTabChange(tabId)} />
                 ))}
+                <MobileMenuGridBtn
+                  icon={<Bluetooth />}
+                  label={tr('Uređaji (BLE)', 'Devices (BLE)')}
+                  active={activeTab === 'settings' && settingsSection === 'devices'}
+                  onClick={() => handleTabChange('devices')}
+                />
+                <MobileMenuGridBtn
+                  icon={TABS.settings.icon}
+                  label={TABS.settings.shortLabel}
+                  active={activeTab === 'settings' && settingsSection !== 'devices'}
+                  onClick={() => handleTabChange('settings')}
+                />
               </div>
 
               <button
