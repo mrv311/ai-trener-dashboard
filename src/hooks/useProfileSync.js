@@ -21,12 +21,18 @@ const SUPABASE_PROFILE_COLUMNS = [
 
 export function useProfileSync(initialValue, userId) {
   const [profile, setProfileState] = useState(initialValue);
+  const [isProfileLoaded, setIsProfileLoaded] = useState(false);
+  const [hasCloudProfile, setHasCloudProfile] = useState(false);
 
   // Fetch initial profile from localStorage + Supabase (samo za prijavljene korisnike)
   useEffect(() => {
+    let cancelled = false;
+    setIsProfileLoaded(false);
+    setHasCloudProfile(false);
+
     async function fetchSupabaseProfile() {
       if (!userId) {
-        setProfileState(initialValue);
+        if (!cancelled) setProfileState(initialValue);
         return;
       }
 
@@ -37,19 +43,22 @@ export function useProfileSync(initialValue, userId) {
           localParsed = JSON.parse(item);
           if (localParsed && typeof localParsed === 'object') {
             const mergedLocal = { ...initialValue, ...localParsed };
-            setProfileState(mergedLocal);
-            syncHelperStorageKeys(mergedLocal);
+            if (!cancelled) {
+              setProfileState(mergedLocal);
+              syncHelperStorageKeys(mergedLocal);
+            }
           }
-        } else {
+        } else if (!cancelled) {
           setProfileState(initialValue);
           syncHelperStorageKeys(initialValue);
         }
       } catch (e) {
-        setProfileState(initialValue);
+        if (!cancelled) setProfileState(initialValue);
       }
 
       // Za Gosta ne šaljemo upit prema Supabase bazi (izbjegava UUID grešku)
       if (userId === 'guest') {
+        if (!cancelled) setIsProfileLoaded(true);
         return;
       }
 
@@ -58,16 +67,17 @@ export function useProfileSync(initialValue, userId) {
           .from('profiles')
           .select('*')
           .eq('user_id', userId)
-          .single();
+          .maybeSingle();
+
+        if (cancelled) return;
 
         if (error) {
-          if (error.code !== 'PGRST116') {
-            console.error('Error fetching profile from Supabase:', error);
-          }
+          console.error('Error fetching profile from Supabase:', error);
           return;
         }
 
         if (data) {
+          setHasCloudProfile(true);
           setProfileState((prev) => {
             const merged = { ...(prev || initialValue) };
             let hasChanged = false;
@@ -97,11 +107,20 @@ export function useProfileSync(initialValue, userId) {
           });
         }
       } catch (err) {
-        console.error('Network or unexpected error while fetching profile:', err);
+        if (!cancelled) {
+          console.error('Network or unexpected error while fetching profile:', err);
+        }
+      } finally {
+        if (!cancelled) {
+          setIsProfileLoaded(true);
+        }
       }
     }
-    
+
     fetchSupabaseProfile();
+    return () => {
+      cancelled = true;
+    };
   }, [userId]);
 
   // Update profile locally and remote - sa stabilnom referencom (useCallback)
@@ -145,5 +164,5 @@ export function useProfileSync(initialValue, userId) {
     });
   }, [userId, initialValue]);
 
-  return [profile, setProfile];
+  return [profile, setProfile, { isProfileLoaded, hasCloudProfile }];
 }

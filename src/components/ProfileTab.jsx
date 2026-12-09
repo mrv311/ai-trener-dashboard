@@ -31,10 +31,13 @@ export default function ProfileTab({
   embeddedInSettings = false
 }) {
   const { tr, isEn, locale } = useI18n();
+  const isGuestUser = !userId || userId === 'guest';
   const resolveDisplayUsername = (raw) => {
     const clean = typeof raw === 'string' ? raw.trim() : '';
     const generic = ['Gost Vozač', 'Guest Rider', 'Gost', 'Korisnik', 'Odvažni Vozač', 'Vozač', 'Rider'];
-    if (!clean || generic.includes(clean)) return tr('Gost Vozač', 'Guest Rider');
+    if (!clean || generic.includes(clean)) {
+      return isGuestUser ? tr('Gost Vozač', 'Guest Rider') : '';
+    }
     return clean;
   };
   const [formData, setFormData] = useState({
@@ -58,7 +61,7 @@ export default function ProfileTab({
       maxHr: profile.maxHr !== undefined && profile.maxHr !== null ? profile.maxHr : 180,
       thresholdHr: profile.thresholdHr !== undefined && profile.thresholdHr !== null ? profile.thresholdHr : 160
     });
-  }, [profile?.username, profile?.weight, profile?.ftp, profile?.maxHr, profile?.thresholdHr, isEn]);
+  }, [profile?.username, profile?.weight, profile?.ftp, profile?.maxHr, profile?.thresholdHr, isEn, isGuestUser]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -69,7 +72,9 @@ export default function ProfileTab({
   const handleSave = () => {
     const updatedData = {
       ...formData,
-      username: String(formData.username || '').trim() || tr('Gost Vozač', 'Guest Rider'),
+      username:
+        String(formData.username || '').trim() ||
+        (isGuestUser ? tr('Gost Vozač', 'Guest Rider') : tr('Vozač', 'Rider')),
       weight: Number(formData.weight) || 75.9,
       ftp: Number(formData.ftp) || 200,
       maxHr: Number(formData.maxHr) || 180,

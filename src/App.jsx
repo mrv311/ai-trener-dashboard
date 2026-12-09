@@ -133,7 +133,9 @@ export default function App() {
   const [intervalsKey, setIntervalsKey] = useLocalStorage(currentUserId ? `intervalsKey_${currentUserId}` : 'intervalsKey', '');
   const [stravaConnection, setStravaConnection] = useLocalStorage(currentUserId ? `stravaConnection_${currentUserId}` : 'stravaConnection', null);
 
-  const [athleteProfile, setAthleteProfile] = useProfileSync(DEFAULT_GUEST_PROFILE, currentUserId);
+  const [athleteProfile, setAthleteProfile, { isProfileLoaded }] = useProfileSync(DEFAULT_GUEST_PROFILE, currentUserId);
+  const googleFirstName = useMemo(() => extractGoogleDisplayName(session?.user), [session?.user]);
+  const hydratedGoogleNameForUserRef = useRef(null);
 
   const { workouts, wellnessData, intervalsConnected, athleteInfo, isLoading, error, fetchWorkouts, handlePair, handleUnpair, handleDeleteLocalActivity, handleDeleteCompletedActivity, handleRescheduleWorkout, handleUpdateWorkout, handleCreateWorkout, planRegistry, handleCreatePlanBatch, handleDeletePlanBlock, handleDeletePlanBlocks } = useIntervalsData(intervalsId, intervalsKey, currentUserId, { ftp: athleteProfile?.ftp });
 
@@ -441,7 +443,7 @@ export default function App() {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showOnboardingModal, setShowOnboardingModal] = useState(false);
 
-  const onboardingKey = currentUserId ? `ergvibe_onboarding_done_${currentUserId}` : 'ergvibe_onboarding_done_guest';
+  const onboardingKey = currentUserId ? `ergvibe_onboarding_v2_done_${currentUserId}` : 'ergvibe_onboarding_v2_done_guest';
   const [hasCompletedOnboarding, setHasCompletedOnboarding] = useLocalStorage(onboardingKey, false);
 
   // Primijeni odabranu temu akcenta i razinu sjaja na <html>
@@ -500,12 +502,7 @@ export default function App() {
             if (shouldMigrateGuest) {
               await migrateGuestDataToAccount(activeSession.user.id, { fallbackName: googleFirstName });
             } else {
-              const seededName = await ensureGoogleProfileName(activeSession.user);
-              if (seededName && isMounted) {
-                setAthleteProfile((prev) =>
-                  isGenericUsername(prev?.username) ? { ...prev, username: seededName } : prev
-                );
-              }
+              await ensureGoogleProfileName(activeSession.user);
             }
             if (isMounted) {
               setAuthNotice({
@@ -647,6 +644,18 @@ export default function App() {
     }
   }, [athleteInfo, intervalsConnected, setAthleteProfile]);
 
+  // Jednokratno povlačenje imena iz Google računa kad je profil učitan i ima generičko ime
+  useEffect(() => {
+    if (!isProfileLoaded || !session?.user || intervalsConnected || !googleFirstName) return;
+    if (hydratedGoogleNameForUserRef.current === session.user.id) return;
+    hydratedGoogleNameForUserRef.current = session.user.id;
+    if (isGenericUsername(athleteProfile?.username)) {
+      setAthleteProfile((prev) =>
+        isGenericUsername(prev?.username) ? { ...prev, username: googleFirstName } : prev
+      );
+    }
+  }, [isProfileLoaded, session?.user, intervalsConnected, googleFirstName, athleteProfile?.username, setAthleteProfile]);
+
   // Jednokratno preuzimanje i brisanje eventualnog starog (legacy) intervals_key iz Supabase user_metadata
   useEffect(() => {
     if (session?.user?.user_metadata && currentUserId && currentUserId !== 'guest') {
@@ -736,12 +745,30 @@ export default function App() {
     setShowRecoveryModal(false);
   }, []);
 
-  // Automatsko pokretanje onboarding vodiča za nove korisnike ili goste
+  const isProfileUnconfigured = useMemo(() => {
+    if (intervalsConnected) return false;
+    const ftpVal = Number(athleteProfile?.ftp);
+    const weightVal = Number(athleteProfile?.weight);
+    const hasCustomFtp =
+      Boolean(athleteProfile?.isManualFtp) ||
+      (Number.isFinite(ftpVal) && ftpVal > 0 && ftpVal !== 200);
+    const hasCustomWeight =
+      Boolean(athleteProfile?.isManualWeight) ||
+      (Number.isFinite(weightVal) && weightVal > 0 && weightVal !== 75.9 && weightVal !== 75);
+    return !hasCustomFtp && !hasCustomWeight;
+  }, [athleteProfile, intervalsConnected]);
+
+  // Automatsko pokretanje onboarding vodiča za nove ili nekonfigurirane korisnike
   useEffect(() => {
-    if (!isSessionLoading && (session || isGuest) && !hasCompletedOnboarding) {
-      setShowOnboardingModal(true);
+    if (isSessionLoading || isOAuthProcessing || !currentUserId || !isProfileLoaded) return;
+    if (!hasCompletedOnboarding) {
+      if (isProfileUnconfigured) {
+        setShowOnboardingModal(true);
+      } else {
+        setHasCompletedOnboarding(true);
+      }
     }
-  }, [isSessionLoading, session, isGuest, hasCompletedOnboarding]);
+  }, [isSessionLoading, isOAuthProcessing, currentUserId, isProfileLoaded, hasCompletedOnboarding, isProfileUnconfigured, setHasCompletedOnboarding]);
 
   // Listener za osvježavanje workouts nakon spremanja Supabase aktivnosti
   useEffect(() => {
@@ -795,6 +822,7 @@ export default function App() {
     setShowOnboardingModal(false);
     setShowAuthModal(false);
     checkedRecoveryForUserRef.current = null;
+    hydratedGoogleNameForUserRef.current = null;
     setPendingRecoverySession(null);
     setShowRecoveryModal(false);
     setRecoveryRequest(null);
@@ -814,6 +842,7 @@ export default function App() {
       localStorage.removeItem('stravaConnection_guest');
       localStorage.removeItem('stravaConnection');
       localStorage.removeItem('ergvibe_onboarding_done_guest');
+      localStorage.removeItem('ergvibe_onboarding_v2_done_guest');
       localStorage.removeItem('ergvibe_is_guest');
     } catch (e) {}
 
@@ -898,8 +927,14 @@ export default function App() {
     handleTabChange('trainer');
   };
 
-  const isDefaultGuestName = !athleteProfile?.username || ['Gost Vozač', 'Guest Rider', 'Gost', 'Korisnik', 'Odvažni Vozač', 'Vozač', 'Rider'].includes(athleteProfile.username);
-  const displayName = isDefaultGuestName ? tr('Gost Vozač', 'Guest Rider') : athleteProfile.username.trim().split(' ')[0];
+  const isSignedIn = Boolean(session?.user);
+  const customFirstName = !isGenericUsername(athleteProfile?.username)
+    ? athleteProfile.username.trim().split(/\s+/)[0]
+    : '';
+  const resolvedFirstName = customFirstName || googleFirstName || '';
+  const isDefaultGuestName = !resolvedFirstName;
+  const displayName =
+    resolvedFirstName || (isSignedIn ? tr('Vozač', 'Rider') : tr('Gost Vozač', 'Guest Rider'));
   const athleteWkg = ((Number(athleteProfile?.ftp) || 200) / (Number(athleteProfile?.weight) || 75)).toFixed(2);
 
   if (isSessionLoading || isOAuthProcessing) {
@@ -1008,7 +1043,7 @@ export default function App() {
               className="flex items-center gap-2.5 px-2.5 py-2 short:py-1.5 mb-0.5 bg-zinc-950/60 hover:bg-zinc-850 rounded-lg border border-zinc-800/70 hover:border-zinc-700 cursor-pointer transition-colors"
             >
               <div className="bg-volt-400/15 text-volt-300 border border-volt-400/30 rounded-md w-7 h-7 flex items-center justify-center font-sans font-bold text-xs shrink-0">
-                {(isDefaultGuestName ? 'G' : displayName.charAt(0)).toUpperCase()}
+                {displayName.charAt(0).toUpperCase()}
               </div>
               <div className="flex flex-col min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 min-w-0">
@@ -1035,7 +1070,7 @@ export default function App() {
                 title={`${displayName} · ${athleteProfile.ftp}W`}
                 className="bg-volt-400/15 text-volt-300 border border-volt-400/30 rounded-md w-8 h-8 flex items-center justify-center font-sans font-bold text-xs shrink-0 hover:bg-volt-400/25 transition-colors"
               >
-                {(isDefaultGuestName ? 'G' : displayName.charAt(0)).toUpperCase()}
+                {displayName.charAt(0).toUpperCase()}
               </button>
             </div>
           )}
@@ -1277,6 +1312,8 @@ export default function App() {
                 bleConnectedCount={bleStatus?.connectedCount || 0}
                 isTrainerConnected={Boolean(bleStatus?.isPowerConnected)}
                 isDesktopApp={isDesktopApp}
+                showProfileSetupNudge={isProfileLoaded && isProfileUnconfigured}
+                onOpenOnboarding={() => setShowOnboardingModal(true)}
                 onSelectWorkout={handleLaunchWorkoutInTrainer}
                 onStartFreeRide={() => {
                   setSelectedWorkout(null);
@@ -1441,7 +1478,7 @@ export default function App() {
               <div className="flex justify-between items-center mb-5 pb-4 border-b border-zinc-800">
                 <div className="flex items-center gap-3">
                   <div className="bg-volt-400 text-zinc-950 rounded-md w-10 h-10 flex items-center justify-center font-display font-bold text-lg">
-                    {(isDefaultGuestName ? 'G' : displayName.charAt(0)).toUpperCase()}
+                    {displayName.charAt(0).toUpperCase()}
                   </div>
                   <div>
                     <h3 className="font-sans font-semibold text-base text-zinc-100">{displayName}</h3>
@@ -1524,6 +1561,13 @@ export default function App() {
         isOpen={showOnboardingModal}
         onClose={() => setShowOnboardingModal(false)}
         initialProfile={athleteProfile}
+        suggestedName={googleFirstName}
+        isSignedIn={isSignedIn}
+        onOpenConnections={() => {
+          setHasCompletedOnboarding(true);
+          setShowOnboardingModal(false);
+          handleTabChange('connections');
+        }}
         onSaveProfile={(updatedProfile) => {
           setAthleteProfile(updatedProfile);
         }}

@@ -178,10 +178,10 @@ export async function migrateGuestDataToAccount(newUserId, { fallbackName = '' }
         await supabase.from('profiles').upsert(cleanProfile);
       }
     } else if (isGenericUsername(existingProfile.username) && fallbackName) {
-      await supabase.from('profiles').upsert({
-        user_id: newUserId,
-        username: fallbackName
-      });
+      await supabase
+        .from('profiles')
+        .update({ username: fallbackName })
+        .eq('user_id', newUserId);
     }
 
     let guestActivities = [];
@@ -231,11 +231,17 @@ export async function ensureGoogleProfileName(user) {
       .eq('user_id', user.id)
       .maybeSingle();
 
-    if (!existing || isGenericUsername(existing.username)) {
+    if (!existing) {
       const { error } = await supabase.from('profiles').upsert({
         user_id: user.id,
         username: firstName
       });
+      if (!error) return firstName;
+    } else if (isGenericUsername(existing.username)) {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ username: firstName })
+        .eq('user_id', user.id);
       if (!error) return firstName;
     }
   } catch (err) {
