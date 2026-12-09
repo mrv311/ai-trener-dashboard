@@ -25,7 +25,8 @@ export default function ConnectionsTab({
   stravaConnection,
   onUpdateStravaConnection,
   onDisconnectStrava,
-  athleteInfo
+  athleteInfo,
+  embeddedInSettings = false
 }) {
   const { tr } = useI18n();
   const [draftId, setDraftId] = useState(() => String(intervalsId ?? ''));
@@ -108,7 +109,7 @@ export default function ConnectionsTab({
   };
 
   return (
-    <div className="max-w-6xl mx-auto carbon-panel rounded-xl animate-in fade-in flex flex-col p-6 md:p-8 mb-8 relative overflow-hidden">
+    <div className={`${embeddedInSettings ? 'w-full' : 'max-w-6xl mx-auto'} carbon-panel rounded-xl animate-in fade-in flex flex-col p-6 md:p-8 mb-8 relative overflow-hidden`}>
 
       <div className="mb-6 border-b border-zinc-800/80 pb-5 relative z-10">
         <h2 className="text-xl font-sans font-semibold tracking-tight text-zinc-100 flex items-center gap-2.5">

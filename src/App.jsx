@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   Activity, Calendar as CalendarIcon,
-  User, Loader2, Monitor, LogOut, Link as LinkIcon,
-  MoreHorizontal, X, Database, ClipboardList, PanelLeftClose, PanelLeftOpen,
+  Loader2, Monitor, LogOut, Settings, Bluetooth, BluetoothConnected,
+  MoreHorizontal, X, Database, PanelLeftClose, PanelLeftOpen,
   LogIn, Sparkles, RefreshCw, CheckCircle2, AlertCircle, RotateCcw, Play, Download, BookOpen, Home
 } from 'lucide-react';
 
@@ -10,8 +10,7 @@ import HomeTab from './components/HomeTab';
 import CalendarTab from './components/CalendarTab';
 import TrainerTab from './components/TrainerTab';
 import FitnessTab from './components/FitnessTab';
-import ProfileTab from './components/ProfileTab';
-import ConnectionsTab from './components/ConnectionsTab';
+import SettingsTab from './components/SettingsTab';
 import LibraryTab from './components/LibraryTab';
 import AICoachTab from './components/AICoachTab';
 import LandingPage from './components/LandingPage';
@@ -32,7 +31,16 @@ import { migrateGuestPrivateWorkoutsToSupabase } from './services/workoutLibrary
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { useProfileSync } from './hooks/useProfileSync';
 import { useIntervalsData } from './hooks/useIntervalsData';
-import { handleIntervalsOAuthCallback } from './services/intervalsOAuth';
+import { handleIntervalsOAuthCallback, isIntervalsOAuthCallback } from './services/intervalsOAuth';
+import {
+  clearPendingGoogleOAuth,
+  consumePendingGoogleOAuth,
+  ensureGoogleProfileName,
+  extractGoogleDisplayName,
+  hasPendingGoogleOAuth,
+  isGenericUsername,
+  migrateGuestDataToAccount
+} from './services/googleAuth';
 import { isStravaOAuthCallback, handleStravaOAuthCallback, disconnectStrava } from './services/stravaService';
 import { extractIntervalsAthleteMetrics } from './services/intervalsApi';
 import { parseIsoLocal } from './utils/plannerUtils';
@@ -56,8 +64,7 @@ const TAB_CONFIG = {
   trainer: { labelHr: 'Trenažer · Cockpit', labelEn: 'Smart Trainer · Cockpit', shortHr: 'Trenažer', shortEn: 'Trainer', code: 'ERG', icon: <Monitor />, component: TrainerTab },
   aiCoach: { labelHr: 'AI Fiziolog & Planer', labelEn: 'AI Physiologist & Planner', shortHr: 'AI Trener', shortEn: 'AI Coach', code: 'LAB', icon: <Sparkles />, component: AICoachTab },
   fitness: { labelHr: 'Kondicija & Forma (PMC)', labelEn: 'Fitness & Form (PMC)', shortHr: 'Kondicija', shortEn: 'Fitness', code: 'PMC', icon: <Activity />, component: FitnessTab },
-  profile: { labelHr: 'Profil & Zone Vozača', labelEn: 'Rider Profile & Zones', shortHr: 'Profil', shortEn: 'Profile', code: 'ATH', icon: <User />, component: ProfileTab },
-  connections: { labelHr: 'Senzori & API Veze', labelEn: 'Sensors & API Connections', shortHr: 'API Veze', shortEn: 'Connections', code: 'SYS', icon: <LinkIcon />, component: ConnectionsTab }
+  settings: { labelHr: 'Postavke & Uređaji', labelEn: 'Settings & Devices', shortHr: 'Postavke', shortEn: 'Settings', code: 'SET', icon: <Settings />, component: SettingsTab }
 };
 
 export default function App() {
@@ -84,6 +91,11 @@ export default function App() {
   );
   const [uiTheme, setUiTheme] = useLocalStorage('ergvibe_ui_theme', 'titanium');
   const [uiQuietGlow, setUiQuietGlow] = useLocalStorage('ergvibe_ui_quiet_glow', false);
+  const [settingsSection, setSettingsSection] = useState('devices');
+  const [powerSmoothingSec, setPowerSmoothingSec] = useLocalStorage('ergvibe_power_smoothing_sec', 3);
+  const [intervalBeepsEnabled, setIntervalBeepsEnabled] = useLocalStorage('ergvibe_interval_beeps', true);
+  const trainerBleControllerRef = useRef(null);
+  const [bleStatus, setBleStatus] = useState(null);
 
   // Jednokratna migracija zadanog akcenta s bivšeg kiselog 'volt' na mirni 'titanium'
   // (korisnici i dalje mogu ručno vratiti 'volt' ili bilo koju drugu temu u Profilu)
@@ -121,7 +133,9 @@ export default function App() {
   const [intervalsKey, setIntervalsKey] = useLocalStorage(currentUserId ? `intervalsKey_${currentUserId}` : 'intervalsKey', '');
   const [stravaConnection, setStravaConnection] = useLocalStorage(currentUserId ? `stravaConnection_${currentUserId}` : 'stravaConnection', null);
 
-  const [athleteProfile, setAthleteProfile] = useProfileSync(DEFAULT_GUEST_PROFILE, currentUserId);
+  const [athleteProfile, setAthleteProfile, { isProfileLoaded }] = useProfileSync(DEFAULT_GUEST_PROFILE, currentUserId);
+  const googleFirstName = useMemo(() => extractGoogleDisplayName(session?.user), [session?.user]);
+  const hydratedGoogleNameForUserRef = useRef(null);
 
   const { workouts, wellnessData, intervalsConnected, athleteInfo, isLoading, error, fetchWorkouts, handlePair, handleUnpair, handleDeleteLocalActivity, handleDeleteCompletedActivity, handleRescheduleWorkout, handleUpdateWorkout, handleCreateWorkout, planRegistry, handleCreatePlanBatch, handleDeletePlanBlock, handleDeletePlanBlocks } = useIntervalsData(intervalsId, intervalsKey, currentUserId, { ftp: athleteProfile?.ftp });
 
@@ -133,38 +147,60 @@ export default function App() {
     if (typeof window === 'undefined') return null;
     const params = new URLSearchParams(window.location.search);
     if (!params.get('code')) return null;
-    return isStravaOAuthCallback(params) ? 'strava' : 'intervals';
+    if (isStravaOAuthCallback(params)) return 'strava';
+    if (isIntervalsOAuthCallback(params)) return 'intervals';
+    return null;
   });
   const [isOAuthProcessing, setIsOAuthProcessing] = useState(() => {
     if (typeof window === 'undefined') return false;
-    return Boolean(new URLSearchParams(window.location.search).get('code'));
+    const params = new URLSearchParams(window.location.search);
+    if (!params.get('code')) return false;
+    return isStravaOAuthCallback(params) || isIntervalsOAuthCallback(params);
   });
+  const [isGoogleOAuthReturn] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return window.location.hash.includes('access_token=') || hasPendingGoogleOAuth();
+  });
+  const handledGoogleAuthRef = useRef(null);
 
-  // Detekcija i obrada povratka iz Supabase email potvrde (URL hash/params)
+  // Detekcija i obrada povratka iz Supabase email potvrde ili Google OAuth greške (URL hash/params)
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const hash = window.location.hash || '';
     const search = window.location.search || '';
-    const full = hash + '&' + search;
+    const urlParams = new URLSearchParams(search);
 
-    // 1. Ako je došlo do greške pri potvrdi emaila (npr. istekla poveznica)
-    const errMatch = full.match(/(?:[#?&])error_description=([^&]+)/);
-    if (errMatch) {
-      const decoded = decodeURIComponent(errMatch[1].replace(/\+/g, ' '));
+    if (isStravaOAuthCallback(urlParams) || isIntervalsOAuthCallback(urlParams)) {
+      return;
+    }
+
+    const hashParams = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
+    const rawError = urlParams.get('error') || hashParams.get('error') || '';
+    const rawDesc = urlParams.get('error_description') || hashParams.get('error_description') || '';
+
+    // 1. Ako je došlo do greške pri potvrdi emaila ili Google OAuth prijave
+    if (rawError || rawDesc) {
+      const { wasPending } = consumePendingGoogleOAuth();
+      const decoded = rawDesc || rawError;
+      const lower = decoded.toLowerCase();
       setAuthNotice({
         type: 'error',
-        text: decoded.toLowerCase().includes('expired') || decoded.toLowerCase().includes('invalid')
-          ? tr(
-              'Poveznica za potvrdu emaila je istekla ili je već iskorištena. Prijavite se sa svojom lozinkom.',
-              'The email verification link has expired or was already used. Please sign in with your password.'
-            )
-          : tr(`Autentifikacija: ${decoded}`, `Authentication: ${decoded}`)
+        text:
+          rawError === 'access_denied' ||
+          (wasPending && (lower.includes('cancel') || lower.includes('denied')))
+            ? tr('Prijava putem Google računa je otkazana.', 'Google sign-in was cancelled.')
+            : lower.includes('expired') || lower.includes('invalid')
+            ? tr(
+                'Poveznica za potvrdu emaila je istekla ili je već iskorištena. Prijavite se sa svojom lozinkom.',
+                'The email verification link has expired or was already used. Please sign in with your password.'
+              )
+            : tr(`Autentifikacija: ${decoded}`, `Authentication: ${decoded}`)
       });
       window.history.replaceState(null, '', window.location.pathname);
       return;
     }
 
-    // 2. Ako je potvrda uspješna (type=signup ili email_change)
+    // 2. Ako je potvrda emaila uspješna (type=signup ili email_change) — URL čistimo nakon getSession()
     if (hash.includes('type=signup') || hash.includes('type=email_change')) {
       setAuthNotice({
         type: 'success',
@@ -173,10 +209,7 @@ export default function App() {
           'Email address confirmed! Your account is active and you are signed in.'
         )
       });
-      window.history.replaceState(null, '', window.location.pathname);
       setTimeout(() => setAuthNotice(null), 8000);
-    } else if (hash.includes('access_token')) {
-      window.history.replaceState(null, '', window.location.pathname);
     }
   }, []);
 
@@ -189,17 +222,34 @@ export default function App() {
     const oauthError = urlParams.get('error');
     const grantedScope = urlParams.get('scope') || '';
     const isStravaCallback = isStravaOAuthCallback(urlParams);
+    const isIntervalsCallback = isIntervalsOAuthCallback(urlParams);
 
     if (oauthError && isStravaCallback) {
       const cleanUrl = window.location.origin + window.location.pathname;
       window.history.replaceState(null, '', cleanUrl);
-      setActiveTab('connections');
+      setSettingsSection('connections');
+      setActiveTab('settings');
       setAuthNotice({
         type: 'error',
         text:
           oauthError === 'access_denied'
             ? tr('Povezivanje sa Stravom je otkazano.', 'Strava connection was cancelled.')
             : tr(`Strava autorizacija nije uspjela: ${oauthError}`, `Strava authorization failed: ${oauthError}`)
+      });
+      setIsOAuthProcessing(false);
+      setOauthProvider(null);
+      return;
+    }
+
+    if (oauthError && isIntervalsCallback) {
+      const cleanUrl = window.location.origin + window.location.pathname;
+      window.history.replaceState(null, '', cleanUrl);
+      setAuthNotice({
+        type: 'error',
+        text:
+          oauthError === 'access_denied'
+            ? tr('Prijava putem Intervals.icu je otkazana.', 'Intervals.icu sign-in was cancelled.')
+            : tr(`Intervals.icu autorizacija nije uspjela: ${oauthError}`, `Intervals.icu authorization failed: ${oauthError}`)
       });
       setIsOAuthProcessing(false);
       setOauthProvider(null);
@@ -219,7 +269,8 @@ export default function App() {
         .then(async (stravaConn) => {
           // Strava OAuth tokene čuvamo isključivo lokalno u pregledniku (nikada u Supabase user_metadata)
           setStravaConnection(stravaConn);
-          setActiveTab('connections');
+          setSettingsSection('connections');
+      setActiveTab('settings');
 
           const { data: sessionData } = await supabase.auth.getSession();
           const activeSession = sessionData?.session;
@@ -242,7 +293,8 @@ export default function App() {
         })
         .catch((err) => {
           console.error('[Strava OAuth] Greška pri obradi autorizacije:', err);
-          setActiveTab('connections');
+          setSettingsSection('connections');
+      setActiveTab('settings');
           setAuthNotice({
             type: 'error',
             text: tr(`Greška pri povezivanju sa Stravom: ${err.message}`, `Strava connection error: ${err.message}`)
@@ -255,7 +307,7 @@ export default function App() {
       return;
     }
 
-    if (code) {
+    if (code && isIntervalsCallback) {
       // Očisti URL odmah da token ne stoji u traci preglednika
       const cleanUrl = window.location.origin + window.location.pathname;
       window.history.replaceState(null, '', cleanUrl);
@@ -391,7 +443,7 @@ export default function App() {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showOnboardingModal, setShowOnboardingModal] = useState(false);
 
-  const onboardingKey = currentUserId ? `ergvibe_onboarding_done_${currentUserId}` : 'ergvibe_onboarding_done_guest';
+  const onboardingKey = currentUserId ? `ergvibe_onboarding_v2_done_${currentUserId}` : 'ergvibe_onboarding_v2_done_guest';
   const [hasCompletedOnboarding, setHasCompletedOnboarding] = useLocalStorage(onboardingKey, false);
 
   // Primijeni odabranu temu akcenta i razinu sjaja na <html>
@@ -402,29 +454,114 @@ export default function App() {
   }, [uiTheme, uiQuietGlow]);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session }, error }) => {
+    let isMounted = true;
+    let finalizationPromise = null;
+
+    const cleanSupabaseOAuthUrl = () => {
+      if (typeof window === 'undefined') return;
+      const hash = window.location.hash || '';
+      const urlParams = new URLSearchParams(window.location.search);
+      const shouldCleanHash =
+        hash.includes('access_token=') ||
+        hash.includes('type=signup') ||
+        hash.includes('type=email_change');
+      const shouldCleanCode =
+        Boolean(urlParams.get('code')) &&
+        !isStravaOAuthCallback(urlParams) &&
+        !isIntervalsOAuthCallback(urlParams);
+      if (shouldCleanHash || shouldCleanCode) {
+        window.history.replaceState(null, '', window.location.pathname);
+      }
+    };
+
+    const finalizeSupabaseAuthReturn = (activeSession) => {
+      if (finalizationPromise) return finalizationPromise;
+      finalizationPromise = (async () => {
+        cleanSupabaseOAuthUrl();
+
+        if (!activeSession?.user) {
+          if (hasPendingGoogleOAuth()) {
+            const search = window.location.search || '';
+            const hash = window.location.hash || '';
+            if (!search.includes('error') && !hash.includes('error')) {
+              clearPendingGoogleOAuth();
+            }
+          }
+          return;
+        }
+
+        if (isMounted) {
+          setIsGuest(false);
+        }
+
+        if (hasPendingGoogleOAuth() && handledGoogleAuthRef.current !== activeSession.user.id) {
+          handledGoogleAuthRef.current = activeSession.user.id;
+          const { wasPending, shouldMigrateGuest } = consumePendingGoogleOAuth();
+          if (wasPending) {
+            const googleFirstName = extractGoogleDisplayName(activeSession.user);
+            if (shouldMigrateGuest) {
+              await migrateGuestDataToAccount(activeSession.user.id, { fallbackName: googleFirstName });
+            } else {
+              await ensureGoogleProfileName(activeSession.user);
+            }
+            if (isMounted) {
+              setAuthNotice({
+                type: 'success',
+                text: tr(
+                  `Uspješno prijavljeni putem Google računa!${googleFirstName ? ` Dobrodošao, ${googleFirstName}.` : ''}`,
+                  `Signed in with Google!${googleFirstName ? ` Welcome, ${googleFirstName}.` : ''}`
+                )
+              });
+              setTimeout(() => setAuthNotice(null), 6000);
+            }
+          }
+        }
+      })().finally(() => {
+        finalizationPromise = null;
+      });
+      return finalizationPromise;
+    };
+
+    supabase.auth.getSession().then(async ({ data: { session }, error }) => {
+      if (!isMounted) return;
       if (error) {
         supabase.auth.signOut().catch(() => {});
-        setSession(null);
+        await finalizeSupabaseAuthReturn(null);
+        if (isMounted) setSession(null);
       } else {
-        setSession(session);
+        await finalizeSupabaseAuthReturn(session);
+        if (isMounted) setSession(session);
       }
-      setIsSessionLoading(false);
+      if (isMounted) setIsSessionLoading(false);
     }).catch(() => {
-      setIsSessionLoading(false);
+      if (isMounted) setIsSessionLoading(false);
     });
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, newSession) => {
+      if (!isMounted) return;
       if (event === 'SIGNED_OUT') {
+        handledGoogleAuthRef.current = null;
         setSession(null);
       } else if (newSession) {
-        setSession(newSession);
+        if (finalizationPromise || (hasPendingGoogleOAuth() && handledGoogleAuthRef.current !== newSession.user.id)) {
+          setTimeout(async () => {
+            await finalizeSupabaseAuthReturn(newSession);
+            if (isMounted) setSession(newSession);
+          }, 0);
+        } else {
+          cleanSupabaseOAuthUrl();
+          setIsGuest(false);
+          setSession(newSession);
+        }
       }
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      isMounted = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -506,6 +643,18 @@ export default function App() {
       });
     }
   }, [athleteInfo, intervalsConnected, setAthleteProfile]);
+
+  // Jednokratno povlačenje imena iz Google računa kad je profil učitan i ima generičko ime
+  useEffect(() => {
+    if (!isProfileLoaded || !session?.user || intervalsConnected || !googleFirstName) return;
+    if (hydratedGoogleNameForUserRef.current === session.user.id) return;
+    hydratedGoogleNameForUserRef.current = session.user.id;
+    if (isGenericUsername(athleteProfile?.username)) {
+      setAthleteProfile((prev) =>
+        isGenericUsername(prev?.username) ? { ...prev, username: googleFirstName } : prev
+      );
+    }
+  }, [isProfileLoaded, session?.user, intervalsConnected, googleFirstName, athleteProfile?.username, setAthleteProfile]);
 
   // Jednokratno preuzimanje i brisanje eventualnog starog (legacy) intervals_key iz Supabase user_metadata
   useEffect(() => {
@@ -596,12 +745,30 @@ export default function App() {
     setShowRecoveryModal(false);
   }, []);
 
-  // Automatsko pokretanje onboarding vodiča za nove korisnike ili goste
+  const isProfileUnconfigured = useMemo(() => {
+    if (intervalsConnected) return false;
+    const ftpVal = Number(athleteProfile?.ftp);
+    const weightVal = Number(athleteProfile?.weight);
+    const hasCustomFtp =
+      Boolean(athleteProfile?.isManualFtp) ||
+      (Number.isFinite(ftpVal) && ftpVal > 0 && ftpVal !== 200);
+    const hasCustomWeight =
+      Boolean(athleteProfile?.isManualWeight) ||
+      (Number.isFinite(weightVal) && weightVal > 0 && weightVal !== 75.9 && weightVal !== 75);
+    return !hasCustomFtp && !hasCustomWeight;
+  }, [athleteProfile, intervalsConnected]);
+
+  // Automatsko pokretanje onboarding vodiča za nove ili nekonfigurirane korisnike
   useEffect(() => {
-    if (!isSessionLoading && (session || isGuest) && !hasCompletedOnboarding) {
-      setShowOnboardingModal(true);
+    if (isSessionLoading || isOAuthProcessing || !currentUserId || !isProfileLoaded) return;
+    if (!hasCompletedOnboarding) {
+      if (isProfileUnconfigured) {
+        setShowOnboardingModal(true);
+      } else {
+        setHasCompletedOnboarding(true);
+      }
     }
-  }, [isSessionLoading, session, isGuest, hasCompletedOnboarding]);
+  }, [isSessionLoading, isOAuthProcessing, currentUserId, isProfileLoaded, hasCompletedOnboarding, isProfileUnconfigured, setHasCompletedOnboarding]);
 
   // Listener za osvježavanje workouts nakon spremanja Supabase aktivnosti
   useEffect(() => {
@@ -623,7 +790,12 @@ export default function App() {
   }, [isLoading, error, intervalsId, intervalsKey, intervalsConnected]);
 
   const handleTabChange = (tab) => {
-    setActiveTab(tab);
+    if (tab === 'profile' || tab === 'connections' || tab === 'devices' || tab === 'display' || tab === 'help') {
+      setSettingsSection(tab);
+      setActiveTab('settings');
+    } else {
+      setActiveTab(tab);
+    }
     setIsMobileMenuOpen(false);
     if (mainContentRef.current) {
       mainContentRef.current.scrollTop = 0;
@@ -650,6 +822,7 @@ export default function App() {
     setShowOnboardingModal(false);
     setShowAuthModal(false);
     checkedRecoveryForUserRef.current = null;
+    hydratedGoogleNameForUserRef.current = null;
     setPendingRecoverySession(null);
     setShowRecoveryModal(false);
     setRecoveryRequest(null);
@@ -669,6 +842,7 @@ export default function App() {
       localStorage.removeItem('stravaConnection_guest');
       localStorage.removeItem('stravaConnection');
       localStorage.removeItem('ergvibe_onboarding_done_guest');
+      localStorage.removeItem('ergvibe_onboarding_v2_done_guest');
       localStorage.removeItem('ergvibe_is_guest');
     } catch (e) {}
 
@@ -753,8 +927,14 @@ export default function App() {
     handleTabChange('trainer');
   };
 
-  const isDefaultGuestName = !athleteProfile?.username || ['Gost Vozač', 'Guest Rider', 'Gost', 'Korisnik', 'Odvažni Vozač', 'Vozač', 'Rider'].includes(athleteProfile.username);
-  const displayName = isDefaultGuestName ? tr('Gost Vozač', 'Guest Rider') : athleteProfile.username.trim().split(' ')[0];
+  const isSignedIn = Boolean(session?.user);
+  const customFirstName = !isGenericUsername(athleteProfile?.username)
+    ? athleteProfile.username.trim().split(/\s+/)[0]
+    : '';
+  const resolvedFirstName = customFirstName || googleFirstName || '';
+  const isDefaultGuestName = !resolvedFirstName;
+  const displayName =
+    resolvedFirstName || (isSignedIn ? tr('Vozač', 'Rider') : tr('Gost Vozač', 'Guest Rider'));
   const athleteWkg = ((Number(athleteProfile?.ftp) || 200) / (Number(athleteProfile?.weight) || 75)).toFixed(2);
 
   if (isSessionLoading || isOAuthProcessing) {
@@ -766,6 +946,8 @@ export default function App() {
             ? (oauthProvider === 'strava'
                 ? tr('Povezivanje sa Stravom...', 'Connecting with Strava...')
                 : tr('Povezivanje i prijava putem Intervals.icu...', 'Connecting & signing in via Intervals.icu...'))
+            : isGoogleOAuthReturn
+            ? tr('Prijava putem Google računa...', 'Signing in with Google...')
             : tr('Inicijalizacija sustava...', 'Initializing telemetry suite...')}
         </span>
       </div>
@@ -830,7 +1012,7 @@ export default function App() {
 
         {/* Navigation */}
         <nav className="mt-2.5 short:mt-1.5 flex-1 px-2 space-y-0.5 overflow-y-auto hide-scrollbar">
-          {['home', 'calendar', 'library', 'trainer', 'aiCoach', 'fitness', 'profile'].map(tabId => (
+          {['home', 'calendar', 'library', 'trainer', 'aiCoach', 'fitness'].map(tabId => (
             <NavItem
               key={tabId}
               icon={TABS[tabId].icon}
@@ -861,7 +1043,7 @@ export default function App() {
               className="flex items-center gap-2.5 px-2.5 py-2 short:py-1.5 mb-0.5 bg-zinc-950/60 hover:bg-zinc-850 rounded-lg border border-zinc-800/70 hover:border-zinc-700 cursor-pointer transition-colors"
             >
               <div className="bg-volt-400/15 text-volt-300 border border-volt-400/30 rounded-md w-7 h-7 flex items-center justify-center font-sans font-bold text-xs shrink-0">
-                {(isDefaultGuestName ? 'G' : displayName.charAt(0)).toUpperCase()}
+                {displayName.charAt(0).toUpperCase()}
               </div>
               <div className="flex flex-col min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 min-w-0">
@@ -888,7 +1070,7 @@ export default function App() {
                 title={`${displayName} · ${athleteProfile.ftp}W`}
                 className="bg-volt-400/15 text-volt-300 border border-volt-400/30 rounded-md w-8 h-8 flex items-center justify-center font-sans font-bold text-xs shrink-0 hover:bg-volt-400/25 transition-colors"
               >
-                {(isDefaultGuestName ? 'G' : displayName.charAt(0)).toUpperCase()}
+                {displayName.charAt(0).toUpperCase()}
               </button>
             </div>
           )}
@@ -917,19 +1099,27 @@ export default function App() {
           </button>
 
           <button
-            onClick={() => handleTabChange('connections')}
-            title={tr('API Veze & Integracije', 'API Connections & Integrations')}
+            onClick={() => handleTabChange('settings')}
+            title={tr('Postavke, BLE uređaji, Profil i Integracije', 'Settings, BLE Devices, Profile & Integrations')}
             className={`w-full flex items-center justify-center md:justify-start px-0 md:px-2.5 py-2 short:py-1.5 rounded-lg transition-all ${
-              activeTab === 'connections'
+              activeTab === 'settings'
                 ? 'bg-zinc-800/80 text-zinc-100 font-semibold'
                 : 'text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-200'
             }`}
           >
-            <LinkIcon className={`w-4 h-4 shrink-0 ${activeTab === 'connections' ? 'text-volt-400' : 'text-zinc-500'}`} />
+            <Settings className={`w-4 h-4 shrink-0 ${activeTab === 'settings' ? 'text-volt-400' : 'text-zinc-500'}`} />
             {!isSidebarCollapsed && (
               <span className="ml-2.5 text-xs font-medium flex-1 text-left flex items-center justify-between">
-                <span>{tr('Integracije', 'Connections')}</span>
-                <span className={`w-1.5 h-1.5 rounded-full ${intervalsConnected ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
+                <span>{tr('Postavke', 'Settings')}</span>
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    bleStatus?.autoBleStatus?.active
+                      ? 'bg-sky-400 animate-pulse'
+                      : (bleStatus?.connectedCount || 0) > 0 || intervalsConnected
+                      ? 'bg-emerald-400'
+                      : 'bg-zinc-600'
+                  }`}
+                />
               </span>
             )}
           </button>
@@ -975,6 +1165,47 @@ export default function App() {
                 <span className="hidden sm:inline">{tr('Desktop App', 'Desktop App')}</span>
               </button>
             )}
+
+            {/* Brzi live status BLE senzora (vodi ravno u Postavke -> Uređaji) */}
+            <button
+              type="button"
+              onClick={() => handleTabChange('devices')}
+              title={
+                bleStatus?.autoBleStatus?.active
+                  ? tr('Auto-BLE skenira senzore — klikni za Postavke → Uređaji', 'Auto-BLE is scanning — click for Settings → Devices')
+                  : (bleStatus?.connectedCount || 0) > 0
+                  ? tr('Spojeno BLE uređaja: {count} — klikni za upravljanje', 'Connected BLE devices: {count} — click to manage', { count: bleStatus.connectedCount })
+                  : tr('Spoji Bluetooth trenažer i senzore (Postavke → Uređaji)', 'Pair Bluetooth trainer & sensors (Settings → Devices)')
+              }
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                bleStatus?.autoBleStatus?.active
+                  ? 'bg-sky-500/15 text-sky-300 border-sky-400/45'
+                  : (bleStatus?.connectedCount || 0) > 0
+                  ? 'bg-emerald-500/12 text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/18'
+                  : activeTab === 'settings' && settingsSection === 'devices'
+                  ? 'bg-volt-400/15 text-volt-300 border-volt-400/40'
+                  : 'bg-zinc-900 hover:bg-zinc-850 text-zinc-300 hover:text-zinc-100 border-zinc-800 hover:border-zinc-700'
+              }`}
+            >
+              {bleStatus?.autoBleStatus?.active ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 text-sky-400 animate-spin shrink-0" />
+                  <span className="hidden sm:inline font-mono text-[11px] font-semibold">Auto-BLE</span>
+                </>
+              ) : (bleStatus?.connectedCount || 0) > 0 ? (
+                <>
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                  <BluetoothConnected className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span className="font-mono text-[11px] font-semibold">BLE {bleStatus.connectedCount}</span>
+                </>
+              ) : (
+                <>
+                  <span className="w-1.5 h-1.5 rounded-full bg-zinc-600 shrink-0" />
+                  <Bluetooth className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                  <span className="hidden sm:inline">{tr('Senzori', 'Sensors')}</span>
+                </>
+              )}
+            </button>
 
             {/* Brzi telemetrijski čip na većim ekranima */}
             <div
@@ -1078,7 +1309,11 @@ export default function App() {
                 displayName={isDefaultGuestName ? '' : displayName}
                 intervalsConnected={intervalsConnected}
                 stravaConnected={Boolean(stravaConnection?.accessToken)}
+                bleConnectedCount={bleStatus?.connectedCount || 0}
+                isTrainerConnected={Boolean(bleStatus?.isPowerConnected)}
                 isDesktopApp={isDesktopApp}
+                showProfileSetupNudge={isProfileLoaded && isProfileUnconfigured}
+                onOpenOnboarding={() => setShowOnboardingModal(true)}
                 onSelectWorkout={handleLaunchWorkoutInTrainer}
                 onStartFreeRide={() => {
                   setSelectedWorkout(null);
@@ -1135,6 +1370,11 @@ export default function App() {
                 recoveryRequest={recoveryRequest}
                 onRecoveryConsumed={handleClearRecoveryRequest}
                 onActiveSessionPersisted={handleActiveSessionPersisted}
+                bleControllerRef={trainerBleControllerRef}
+                onBleStatusChange={setBleStatus}
+                isSettingsDevicesActive={activeTab === 'settings' && settingsSection === 'devices'}
+                powerSmoothingSec={powerSmoothingSec}
+                intervalBeepsEnabled={intervalBeepsEnabled}
                 onClose={() => { setSelectedWorkout(null); handleTabChange('calendar'); }}
               />
             </div>
@@ -1176,8 +1416,24 @@ export default function App() {
                 isAdmin={isAdmin}
               />
             )}
-            {activeTab === 'profile' && (
-              <ProfileTab
+            {activeTab === 'settings' && (
+              <SettingsTab
+                activeSection={settingsSection}
+                onSectionChange={setSettingsSection}
+                bleStatus={bleStatus}
+                bleControllerRef={trainerBleControllerRef}
+                powerSmoothingSec={powerSmoothingSec}
+                setPowerSmoothingSec={setPowerSmoothingSec}
+                intervalBeepsEnabled={intervalBeepsEnabled}
+                setIntervalBeepsEnabled={setIntervalBeepsEnabled}
+                uiTheme={uiTheme}
+                setUiTheme={setUiTheme}
+                uiQuietGlow={uiQuietGlow}
+                setUiQuietGlow={setUiQuietGlow}
+                isDesktopApp={isDesktopApp}
+                onOpenDesktopModal={!isDesktopApp ? () => setShowDesktopModal(true) : undefined}
+                onOpenLandingGuide={() => setShowLandingOverlay(true)}
+                onOpenTrainer={() => handleTabChange('trainer')}
                 profile={athleteProfile}
                 setProfile={setAthleteProfile}
                 workouts={workouts}
@@ -1187,30 +1443,18 @@ export default function App() {
                 intervalsKey={intervalsKey}
                 intervalsConnected={intervalsConnected}
                 athleteInfo={athleteInfo}
-                uiTheme={uiTheme}
-                setUiTheme={setUiTheme}
-                uiQuietGlow={uiQuietGlow}
-                setUiQuietGlow={setUiQuietGlow}
                 onOpenAuthModal={() => setShowAuthModal(true)}
                 onOpenOnboarding={() => setShowOnboardingModal(true)}
                 onNavigateToCalendar={() => handleTabChange('calendar')}
-              />
-            )}
-            {activeTab === 'connections' && (
-              <ConnectionsTab
                 connectionStatus={connectionStatus}
                 connectionError={error}
-                intervalsId={intervalsId}
                 setId={handleSetIntervalsId}
-                intervalsKey={intervalsKey}
                 setKey={handleSetIntervalsKey}
-                onSave={fetchWorkouts}
-                onDisconnect={handleIntervalsDisconnect}
+                onSaveIntervals={fetchWorkouts}
+                onDisconnectIntervals={handleIntervalsDisconnect}
                 stravaConnection={stravaConnection}
                 onUpdateStravaConnection={handleUpdateStravaConnection}
                 onDisconnectStrava={handleStravaDisconnect}
-                userId={currentUserId}
-                athleteInfo={athleteInfo}
               />
             )}
           </div>
@@ -1223,7 +1467,7 @@ export default function App() {
             <MobileTab icon={<CalendarIcon />} label={TABS.calendar.shortLabel} active={activeTab === 'calendar'} onClick={() => handleTabChange('calendar')} />
             <MobileTab icon={<Monitor />} label={TABS.trainer.shortLabel} live={isTrainerPlaying} active={activeTab === 'trainer'} onClick={() => handleTabChange('trainer')} />
             <MobileTab icon={<Sparkles />} label={TABS.aiCoach.shortLabel} live={isAiCoachBusy} active={activeTab === 'aiCoach'} onClick={() => handleTabChange('aiCoach')} />
-            <MobileTab icon={<MoreHorizontal />} label={tr('Više', 'More')} active={['fitness', 'library', 'profile', 'connections'].includes(activeTab) || isMobileMenuOpen} onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} />
+            <MobileTab icon={<MoreHorizontal />} label={tr('Više', 'More')} active={['fitness', 'library', 'settings'].includes(activeTab) || isMobileMenuOpen} onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} />
           </div>
         </div>
 
@@ -1234,7 +1478,7 @@ export default function App() {
               <div className="flex justify-between items-center mb-5 pb-4 border-b border-zinc-800">
                 <div className="flex items-center gap-3">
                   <div className="bg-volt-400 text-zinc-950 rounded-md w-10 h-10 flex items-center justify-center font-display font-bold text-lg">
-                    {(isDefaultGuestName ? 'G' : displayName.charAt(0)).toUpperCase()}
+                    {displayName.charAt(0).toUpperCase()}
                   </div>
                   <div>
                     <h3 className="font-sans font-semibold text-base text-zinc-100">{displayName}</h3>
@@ -1264,9 +1508,21 @@ export default function App() {
               )}
 
               <div className="grid grid-cols-2 gap-2.5 mb-3">
-                {['fitness', 'library', 'profile', 'connections'].map(tabId => (
+                {['fitness', 'library'].map(tabId => (
                   <MobileMenuGridBtn key={tabId} icon={TABS[tabId].icon} label={TABS[tabId].shortLabel} active={activeTab === tabId} onClick={() => handleTabChange(tabId)} />
                 ))}
+                <MobileMenuGridBtn
+                  icon={<Bluetooth />}
+                  label={tr('Uređaji (BLE)', 'Devices (BLE)')}
+                  active={activeTab === 'settings' && settingsSection === 'devices'}
+                  onClick={() => handleTabChange('devices')}
+                />
+                <MobileMenuGridBtn
+                  icon={TABS.settings.icon}
+                  label={TABS.settings.shortLabel}
+                  active={activeTab === 'settings' && settingsSection !== 'devices'}
+                  onClick={() => handleTabChange('settings')}
+                />
               </div>
 
               <button
@@ -1305,6 +1561,13 @@ export default function App() {
         isOpen={showOnboardingModal}
         onClose={() => setShowOnboardingModal(false)}
         initialProfile={athleteProfile}
+        suggestedName={googleFirstName}
+        isSignedIn={isSignedIn}
+        onOpenConnections={() => {
+          setHasCompletedOnboarding(true);
+          setShowOnboardingModal(false);
+          handleTabChange('connections');
+        }}
         onSaveProfile={(updatedProfile) => {
           setAthleteProfile(updatedProfile);
         }}

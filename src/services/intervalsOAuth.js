@@ -56,6 +56,25 @@ export function getRedirectUri() {
 }
 
 /**
+ * Provjerava pripada li trenutni OAuth callback povratak Intervals.icu autorizaciji
+ */
+export function isIntervalsOAuthCallback(urlParams) {
+  if (!urlParams) return false;
+  const state = urlParams.get('state') || '';
+  if (state.startsWith('strava_')) return false;
+  if (state.startsWith('ergvibe_')) return true;
+  try {
+    const savedState = window.sessionStorage.getItem('ergvibe_intervals_oauth_state');
+    const savedVerifier = window.sessionStorage.getItem('ergvibe_intervals_oauth_verifier');
+    if (savedState && state && savedState === state) return true;
+    if (savedVerifier && urlParams.get('code')) return true;
+  } catch {
+    // sessionStorage unavailable
+  }
+  return false;
+}
+
+/**
  * Pokreće Intervals.icu OAuth autorizaciju (preusmjerava korisnika na Intervals)
  */
 export async function startIntervalsOAuth() {

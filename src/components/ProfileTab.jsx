@@ -26,13 +26,18 @@ export default function ProfileTab({
   uiTheme = 'titanium',
   setUiTheme,
   uiQuietGlow = false,
-  setUiQuietGlow
+  setUiQuietGlow,
+  hideThemeSection = false,
+  embeddedInSettings = false
 }) {
   const { tr, isEn, locale } = useI18n();
+  const isGuestUser = !userId || userId === 'guest';
   const resolveDisplayUsername = (raw) => {
     const clean = typeof raw === 'string' ? raw.trim() : '';
     const generic = ['Gost Vozač', 'Guest Rider', 'Gost', 'Korisnik', 'Odvažni Vozač', 'Vozač', 'Rider'];
-    if (!clean || generic.includes(clean)) return tr('Gost Vozač', 'Guest Rider');
+    if (!clean || generic.includes(clean)) {
+      return isGuestUser ? tr('Gost Vozač', 'Guest Rider') : '';
+    }
     return clean;
   };
   const [formData, setFormData] = useState({
@@ -56,7 +61,7 @@ export default function ProfileTab({
       maxHr: profile.maxHr !== undefined && profile.maxHr !== null ? profile.maxHr : 180,
       thresholdHr: profile.thresholdHr !== undefined && profile.thresholdHr !== null ? profile.thresholdHr : 160
     });
-  }, [profile?.username, profile?.weight, profile?.ftp, profile?.maxHr, profile?.thresholdHr, isEn]);
+  }, [profile?.username, profile?.weight, profile?.ftp, profile?.maxHr, profile?.thresholdHr, isEn, isGuestUser]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -67,7 +72,9 @@ export default function ProfileTab({
   const handleSave = () => {
     const updatedData = {
       ...formData,
-      username: String(formData.username || '').trim() || tr('Gost Vozač', 'Guest Rider'),
+      username:
+        String(formData.username || '').trim() ||
+        (isGuestUser ? tr('Gost Vozač', 'Guest Rider') : tr('Vozač', 'Rider')),
       weight: Number(formData.weight) || 75.9,
       ftp: Number(formData.ftp) || 200,
       maxHr: Number(formData.maxHr) || 180,
@@ -175,7 +182,7 @@ export default function ProfileTab({
   };
 
   return (
-    <div className="max-w-6xl mx-auto flex flex-col gap-5 animate-in fade-in h-full pb-8">
+    <div className={`${embeddedInSettings ? 'w-full' : 'max-w-6xl mx-auto'} flex flex-col gap-5 animate-in fade-in h-full pb-8`}>
 
       {/* RAČUN I SINKRONIZACIJA OBLAKA BANNER */}
       {userId === 'guest' ? (
@@ -279,7 +286,7 @@ export default function ProfileTab({
           <div className="flex items-center gap-2.5 mb-1">
             <div className="bg-zinc-950 border border-zinc-800 p-2 rounded-lg text-volt-400"><User className="w-5 h-5" /></div>
             <h2 className="text-xl font-sans font-semibold tracking-tight text-zinc-100">
-              {tr('Profil i postavke', 'Profile & Settings')}
+              {embeddedInSettings ? tr('Profil i zone vozača', 'Rider Profile & Zones') : tr('Profil i postavke', 'Profile & Settings')}
             </h2>
           </div>
           <p className="text-zinc-400 max-w-xl text-sm leading-relaxed">
@@ -291,7 +298,7 @@ export default function ProfileTab({
         </div>
 
         <div className="relative z-10 flex items-center gap-2.5 flex-wrap sm:flex-nowrap">
-          <LanguageSwitcher />
+          {!embeddedInSettings && <LanguageSwitcher />}
           {onOpenOnboarding && (
             <button
               onClick={onOpenOnboarding}
@@ -318,7 +325,7 @@ export default function ProfileTab({
       </div>
 
       {/* VIZUALNI IDENTITET / TEMA TELEMETRIJE */}
-      {setUiTheme && (
+      {!hideThemeSection && setUiTheme && (
         <div className="carbon-panel rounded-xl p-6 flex flex-col gap-4">
           <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3 flex-wrap gap-2">
             <div className="flex items-center gap-2 text-zinc-100 font-display font-bold uppercase tracking-wide">

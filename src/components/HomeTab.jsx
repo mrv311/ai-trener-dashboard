@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import {
   Activity,
   ArrowRight,
@@ -16,6 +16,7 @@ import {
   Sparkles,
   TrendingUp,
   User,
+  X,
   Zap,
 } from 'lucide-react';
 import { extractIntensityData } from '../utils/workoutParser';
@@ -139,7 +140,11 @@ export default function HomeTab({
   displayName = '',
   intervalsConnected = false,
   stravaConnected = false,
+  bleConnectedCount = 0,
+  isTrainerConnected = false,
   isDesktopApp = false,
+  showProfileSetupNudge = false,
+  onOpenOnboarding,
   onSelectWorkout,
   onStartFreeRide,
   onNavigate,
@@ -148,6 +153,32 @@ export default function HomeTab({
   onOpenAuthModal,
 }) {
   const { tr, isEn } = useI18n();
+  const nudgeDismissKey = `ergvibe_profile_nudge_dismissed_${userId || 'guest'}`;
+  const [isProfileNudgeDismissed, setIsProfileNudgeDismissed] = useState(() => {
+    try {
+      return window.localStorage.getItem(nudgeDismissKey) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      setIsProfileNudgeDismissed(window.localStorage.getItem(nudgeDismissKey) === '1');
+    } catch {
+      setIsProfileNudgeDismissed(false);
+    }
+  }, [nudgeDismissKey]);
+
+  const handleDismissProfileNudge = () => {
+    setIsProfileNudgeDismissed(true);
+    try {
+      window.localStorage.setItem(nudgeDismissKey, '1');
+    } catch {
+      // ignore storage errors
+    }
+  };
+
   const todayStr = useMemo(() => getLocalIsoDate(new Date()), []);
   const weekStartStr = useMemo(() => getStartOfCurrentWeekIso(), []);
   const weekEndStr = useMemo(() => getEndOfCurrentWeekIso(), []);
@@ -275,10 +306,12 @@ export default function HomeTab({
       onClick: () => onNavigate('library'),
     },
     {
-      done: totalCompletedCount > 0,
+      done: isTrainerConnected || bleConnectedCount > 0 || totalCompletedCount > 0,
       label: tr('Spoji Bluetooth trenažer', 'Pair Bluetooth trainer'),
-      sub: tr('FTMS ERG · Zwift Click · PM', 'FTMS ERG · Zwift Click · PM'),
-      onClick: () => onNavigate('trainer'),
+      sub: isTrainerConnected
+        ? tr('Trenažer spojen · spreman', 'Trainer connected · ready')
+        : tr('FTMS ERG · Zwift Click · PM', 'FTMS ERG · Zwift Click · PM'),
+      onClick: () => onNavigate('devices'),
     },
   ];
 
@@ -318,6 +351,48 @@ export default function HomeTab({
           </button>
         </div>
       </div>
+
+      {/* KOMPAKTNA OBAVIJEST ZA DOVRŠETAK PROFILA (novi/nekonfigurirani računi) */}
+      {showProfileSetupNudge && onOpenOnboarding && !isProfileNudgeDismissed && (
+        <div className="carbon-panel rounded-xl px-4 py-3 border-l-2 border-l-volt-400 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <div className="p-2 rounded-lg bg-volt-400/15 border border-volt-400/25 text-volt-400 shrink-0">
+              <User className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-zinc-100">
+                {tr('Dovrši svoj vozački profil', 'Complete your rider profile')}
+              </div>
+              <p className="text-[11px] text-zinc-400 mt-0.5 leading-snug">
+                {tr(
+                  'Unesi ime, FTP i težinu kako bi ERG otpor, zone snage i AI analize bili točno podešeni za tebe.',
+                  'Add your name, FTP, and weight so ERG targets, power zones, and AI analytics match your fitness.'
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+            <button
+              type="button"
+              onClick={onOpenOnboarding}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-volt-400 hover:bg-volt-300 text-zinc-950 font-semibold text-xs transition-colors"
+            >
+              <span>{tr('Postavi profil', 'Set Up Profile')}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleDismissProfileNudge}
+              aria-label={tr('Sakrij obavijest', 'Dismiss notice')}
+              title={tr('Sakrij obavijest', 'Dismiss notice')}
+              className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800/80 transition-colors"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* GLAVNI RED: DANAŠNJI TRENING (LIJEVO) + FORMA & TJEDAN (DESNO) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">

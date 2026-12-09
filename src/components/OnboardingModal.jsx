@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Zap, CheckCircle2, ArrowRight, ArrowLeft,
-  Monitor, Database, Download, User, Scale
+  Monitor, Database, Download, User, Scale, Heart
 } from 'lucide-react';
 import BrandLogo from './BrandLogo';
 import { useI18n } from '../i18n/I18nContext';
@@ -13,59 +13,116 @@ const getEditableUsername = (name) => {
   return trimmed && !GENERIC_USERNAMES.includes(trimmed) ? trimmed : '';
 };
 
-export default function OnboardingModal({ isOpen, onClose, initialProfile, onSaveProfile, onComplete }) {
+export default function OnboardingModal({
+  isOpen,
+  onClose,
+  initialProfile,
+  suggestedName = '',
+  isSignedIn = false,
+  onOpenConnections,
+  onSaveProfile,
+  onComplete
+}) {
   const { tr } = useI18n();
   const [step, setStep] = useState(1);
-  const [username, setUsername] = useState(() => getEditableUsername(initialProfile?.username));
+  const [username, setUsername] = useState(
+    () => getEditableUsername(initialProfile?.username) || getEditableUsername(suggestedName)
+  );
   const [ftp, setFtp] = useState(initialProfile?.ftp || 200);
   const [weight, setWeight] = useState(initialProfile?.weight || 75);
+  const [maxHr, setMaxHr] = useState(initialProfile?.maxHr || 180);
+  const [thresholdHr, setThresholdHr] = useState(initialProfile?.thresholdHr || 160);
 
   const wasOpenRef = useRef(false);
-  const editedFieldsRef = useRef({ username: false, ftp: false, weight: false });
+  const editedFieldsRef = useRef({
+    username: false,
+    ftp: false,
+    weight: false,
+    maxHr: false,
+    thresholdHr: false
+  });
 
   // Resetiraj korak i inicijaliziraj polja kad se modal otvori
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
       setStep(1);
-      editedFieldsRef.current = { username: false, ftp: false, weight: false };
-      setUsername(getEditableUsername(initialProfile?.username));
+      editedFieldsRef.current = {
+        username: false,
+        ftp: false,
+        weight: false,
+        maxHr: false,
+        thresholdHr: false
+      };
+      setUsername(
+        getEditableUsername(initialProfile?.username) || getEditableUsername(suggestedName)
+      );
       setFtp(initialProfile?.ftp || 200);
       setWeight(initialProfile?.weight || 75);
+      setMaxHr(initialProfile?.maxHr || 180);
+      setThresholdHr(initialProfile?.thresholdHr || 160);
     }
     wasOpenRef.current = isOpen;
-  }, [isOpen, initialProfile]);
+  }, [isOpen, initialProfile, suggestedName]);
 
-  // Ažuriraj samo neuređena polja ako podaci sportaša pristignu s Intervals.icu ili iz baze
+  // Ažuriraj samo neuređena polja ako podaci sportaša pristignu s Googlea, Intervals.icu ili iz baze
   useEffect(() => {
     if (!isOpen) return;
-    const incomingName = getEditableUsername(initialProfile?.username);
+    const incomingName =
+      getEditableUsername(initialProfile?.username) || getEditableUsername(suggestedName);
     if (!editedFieldsRef.current.username && incomingName) {
       setUsername(incomingName);
     }
     if (!editedFieldsRef.current.ftp && initialProfile?.ftp && initialProfile.ftp !== 200) {
       setFtp(initialProfile.ftp);
     }
-    if (!editedFieldsRef.current.weight && initialProfile?.weight && initialProfile.weight !== 75 && initialProfile.weight !== 75.9) {
+    if (
+      !editedFieldsRef.current.weight &&
+      initialProfile?.weight &&
+      initialProfile.weight !== 75 &&
+      initialProfile.weight !== 75.9
+    ) {
       setWeight(initialProfile.weight);
     }
-  }, [isOpen, initialProfile]);
+    if (!editedFieldsRef.current.maxHr && initialProfile?.maxHr && initialProfile.maxHr !== 180) {
+      setMaxHr(initialProfile.maxHr);
+    }
+    if (
+      !editedFieldsRef.current.thresholdHr &&
+      initialProfile?.thresholdHr &&
+      initialProfile.thresholdHr !== 160
+    ) {
+      setThresholdHr(initialProfile.thresholdHr);
+    }
+  }, [isOpen, initialProfile, suggestedName]);
 
   if (!isOpen) return null;
 
   const numFtp = Number(ftp) || 200;
   const numWeight = Number(weight) || 75;
+  const numMaxHr = Number(maxHr) || 180;
+  const numThresholdHr = Number(thresholdHr) || 160;
   const wKg = (numFtp / (numWeight > 0 ? numWeight : 1)).toFixed(2);
 
   const handleFinish = () => {
     if (onSaveProfile) {
       const trimmedName = username.trim();
+      const resolvedName =
+        trimmedName ||
+        getEditableUsername(initialProfile?.username) ||
+        getEditableUsername(suggestedName) ||
+        (isSignedIn ? tr('Vozač', 'Rider') : tr('Gost Vozač', 'Guest Rider'));
       onSaveProfile({
         ...(initialProfile || {}),
-        username: trimmedName || initialProfile?.username || tr('Gost Vozač', 'Guest Rider'),
+        username: resolvedName,
         ftp: numFtp,
         weight: numWeight,
+        maxHr: numMaxHr,
+        thresholdHr: numThresholdHr,
         ...(editedFieldsRef.current.ftp ? { isManualFtp: true } : {}),
         ...(editedFieldsRef.current.weight ? { isManualWeight: true } : {}),
+        ...(editedFieldsRef.current.maxHr || editedFieldsRef.current.thresholdHr
+          ? { isManualHr: true }
+          : {}),
         lastFtpUpdate: new Date().toISOString()
       });
     }
@@ -107,7 +164,7 @@ export default function OnboardingModal({ isOpen, onClose, initialProfile, onSav
             onClick={handleSkip}
             className="text-zinc-500 hover:text-zinc-200 text-xs font-semibold px-2.5 py-1 rounded-md hover:bg-zinc-800 transition-colors"
           >
-            {tr('Preskoči', 'Skip')}
+            {tr('Preskoči zasad', 'Skip for now')}
           </button>
         </div>
 
@@ -151,7 +208,7 @@ export default function OnboardingModal({ isOpen, onClose, initialProfile, onSav
                 </p>
               </div>
 
-              {/* Unos parametara */}
+              {/* Unos osnovnih parametara */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                 <div>
                   <label htmlFor="onboarding-rider-name" className="block font-mono text-[11px] font-bold text-zinc-400 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
@@ -212,6 +269,57 @@ export default function OnboardingModal({ isOpen, onClose, initialProfile, onSav
                 </div>
               </div>
 
+              {/* Opcionalni HR parametri */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label htmlFor="onboarding-rider-maxhr" className="font-mono text-[11px] font-bold text-zinc-400 uppercase tracking-wider mb-1.5 flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5">
+                      <Heart className="w-3.5 h-3.5 text-rose-400" /> {tr('Maks. puls (bpm)', 'Max HR (bpm)')}
+                    </span>
+                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800/90 text-zinc-400 border border-zinc-700/70">
+                      {tr('Opcionalno', 'Optional')}
+                    </span>
+                  </label>
+                  <input
+                    id="onboarding-rider-maxhr"
+                    name="riderMaxHr"
+                    type="number"
+                    min="110"
+                    max="230"
+                    value={maxHr}
+                    onChange={(e) => {
+                      editedFieldsRef.current.maxHr = true;
+                      setMaxHr(e.target.value);
+                    }}
+                    className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3.5 py-2 text-zinc-100 font-mono font-bold text-sm telemetry-num focus:border-volt-400 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="onboarding-rider-lthr" className="font-mono text-[11px] font-bold text-zinc-400 uppercase tracking-wider mb-1.5 flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5">
+                      <Heart className="w-3.5 h-3.5 text-amber-400" /> {tr('Prag pulsa / LTHR (bpm)', 'Threshold HR / LTHR (bpm)')}
+                    </span>
+                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800/90 text-zinc-400 border border-zinc-700/70">
+                      {tr('Opcionalno', 'Optional')}
+                    </span>
+                  </label>
+                  <input
+                    id="onboarding-rider-lthr"
+                    name="riderThresholdHr"
+                    type="number"
+                    min="90"
+                    max="210"
+                    value={thresholdHr}
+                    onChange={(e) => {
+                      editedFieldsRef.current.thresholdHr = true;
+                      setThresholdHr(e.target.value);
+                    }}
+                    className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3.5 py-2 text-zinc-100 font-mono font-bold text-sm telemetry-num focus:border-volt-400 focus:outline-none"
+                  />
+                </div>
+              </div>
+
               {/* Omjer W/kg i brzi pregled zona */}
               <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-4 space-y-3">
                 <div className="flex items-center justify-between text-xs">
@@ -253,6 +361,24 @@ export default function OnboardingModal({ isOpen, onClose, initialProfile, onSav
                   </div>
                 </div>
               </div>
+
+              <p className="text-[11px] text-zinc-500 flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                <span>
+                  {tr(
+                    'Koristiš Intervals.icu? FTP, težinu i zone možeš automatski povući u Postavke → Integracije.',
+                    'Using Intervals.icu? You can auto-sync FTP, weight, and zones in Settings → Connections.'
+                  )}
+                </span>
+                {onOpenConnections && (
+                  <button
+                    type="button"
+                    onClick={onOpenConnections}
+                    className="text-volt-400 hover:text-volt-300 font-semibold underline underline-offset-2"
+                  >
+                    {tr('Poveži sada', 'Connect now')}
+                  </button>
+                )}
+              </p>
             </>
           ) : (
             <>
@@ -299,8 +425,8 @@ export default function OnboardingModal({ isOpen, onClose, initialProfile, onSav
                     </h3>
                     <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
                       {tr(
-                        'U tabu Trenažer poveži senzore preko Web Bluetootha. Uključi ERG za automatsko zaključavanje watta ili RES za virtualno mijenjanje 24 brzine.',
-                        'Connect BLE sensors inside the Trainer cockpit. Use ERG mode for automatic target watt control or RES mode for 24-speed virtual shifting.'
+                        'U Postavke → Uređaji (ili direktno u Trenažer tab) upari senzore preko Web Bluetootha — Auto-BLE ih nakon toga spaja automatski. Uključi ERG za zaključavanje watta ili RES za 24 virtualne brzine.',
+                        'Pair BLE sensors in Settings → Devices (or directly inside Trainer) — Auto-BLE reconnects them automatically on your next ride. Use ERG for target watts or RES for 24 virtual gears.'
                       )}
                     </p>
                   </div>
@@ -331,9 +457,15 @@ export default function OnboardingModal({ isOpen, onClose, initialProfile, onSav
         </div>
 
         {/* Footer navigacija */}
-        <div className="pt-4 border-t border-zinc-800 flex items-center justify-between shrink-0 relative z-10">
+        <div className="pt-4 border-t border-zinc-800 flex items-center justify-between gap-2 shrink-0 relative z-10">
           {step === 1 ? (
-            <div />
+            <button
+              type="button"
+              onClick={() => setStep(2)}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 text-xs font-semibold transition-all"
+            >
+              {tr('Kratki vodič', 'Quick tour')} <ArrowRight className="w-3.5 h-3.5" />
+            </button>
           ) : (
             <button
               type="button"
@@ -344,23 +476,16 @@ export default function OnboardingModal({ isOpen, onClose, initialProfile, onSav
             </button>
           )}
 
-          {step === 1 ? (
-            <button
-              type="button"
-              onClick={() => setStep(2)}
-              className="flex items-center gap-2 bg-volt-400 hover:bg-volt-300 text-zinc-950 px-5 py-2.5 rounded-lg font-display font-bold uppercase tracking-wider text-xs transition-all shadow-volt-glow ml-auto"
-            >
-              {tr('Dalje', 'Next')} <ArrowRight className="w-4 h-4" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={handleFinish}
-              className="flex items-center gap-2 bg-volt-400 hover:bg-volt-300 text-zinc-950 px-5 py-2.5 rounded-lg font-display font-bold uppercase tracking-wider text-xs transition-all shadow-volt-glow ml-auto"
-            >
-              <CheckCircle2 className="w-4 h-4" /> {tr('Spremi i otvori Cockpit', 'Save & Open Cockpit')}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={handleFinish}
+            className="flex items-center gap-2 bg-volt-400 hover:bg-volt-300 text-zinc-950 px-5 py-2.5 rounded-lg font-display font-bold uppercase tracking-wider text-xs transition-all shadow-volt-glow ml-auto"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            {step === 1
+              ? tr('Spremi i kreni', 'Save & Start')
+              : tr('Spremi i otvori Cockpit', 'Save & Open Cockpit')}
+          </button>
         </div>
       </div>
     </div>
