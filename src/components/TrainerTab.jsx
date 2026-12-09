@@ -4506,14 +4506,17 @@ export default function TrainerTab({
   const autoBleKnownRoles = BLE_SENSOR_ROLES.filter((r) => Boolean(knownBleDevices[r]));
   const autoBleConnectedCount = autoBleKnownRoles.filter((r) => Boolean(sensorMetaMap[r]?.connected)).length;
   const autoBleAllConnected = autoBleKnownRoles.length > 0 && autoBleConnectedCount === autoBleKnownRoles.length;
+  const hasAnyConnectedSensor = isPowerConnected || isPmConnected || isHrConnected || zwiftClickState.connected || obcState.connected;
   const showPreRideAutoBleBanner = (
-    autoBleKnownRoles.length > 0 &&
-    !autoBleAllConnected &&
     elapsedTime === 0 &&
     !isPlaying &&
     !isFinished &&
     !awaitingManualResume &&
-    !dismissedPreRideAutoBle
+    !dismissedPreRideAutoBle &&
+    (
+      (autoBleKnownRoles.length > 0 && !autoBleAllConnected) ||
+      (autoBleKnownRoles.length === 0 && !hasAnyConnectedSensor)
+    )
   );
   const handleAutoBlePrimaryClick = () => {
     if (autoBleStatus.active) {
@@ -4526,6 +4529,14 @@ export default function TrainerTab({
         setAutoBleEnabled(setBleAutoConnectEnabled(true));
       }
       startAutoBleScan({ clearManualSkips: true, userInitiated: true });
+    }
+  };
+  const handleEnableAutoBleSetup = () => {
+    if (!autoBleEnabled) {
+      setAutoBleEnabled(setBleAutoConnectEnabled(true));
+    }
+    if (!isDesktopApp) {
+      openBleDiagnosticModal();
     }
   };
 
@@ -5227,61 +5238,77 @@ export default function TrainerTab({
       <div className="carbon-panel rounded-xl px-2 py-1.5 short:py-1 flex flex-wrap xl:flex-nowrap items-center justify-between gap-1.5 xl:gap-2 shrink-0 relative z-30">
         {/* LIJEVA ZONA: Auto-BLE + 3 primarna senzora + konsolidirani Kontroleri & BLE popover */}
         <div className="flex items-center gap-1.5 min-w-0 flex-1 flex-wrap xl:flex-nowrap">
-          {autoBleKnownRoles.length > 0 && (
-            <>
-              <button
-                type="button"
-                onClick={handleAutoBlePrimaryClick}
-                title={
-                  autoBleStatus.active
-                    ? tr('Auto-BLE čeka poznate senzore — klikni za zaustavljanje', 'Auto-BLE is waiting for known sensors — click to stop')
-                    : autoBleAllConnected
-                    ? tr('Svi poznati senzori spojeni ({count}/{total}) — klikni za Garaža Auto-BLE postavke', 'All known sensors connected ({count}/{total}) — click for Garage Auto-BLE settings', { count: autoBleConnectedCount, total: autoBleKnownRoles.length })
-                    : tr('Spoji sve poznate senzore jednim klikom (Auto-BLE)', 'Connect all remembered sensors in one click (Auto-BLE)')
-                }
-                className={`flex items-center gap-1.5 px-2 py-1.5 short:py-1 rounded-lg border text-xs transition-all shrink-0 ${
-                  autoBleStatus.active
-                    ? 'bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border-sky-400/60 shadow-[0_0_14px_rgba(56,189,248,0.25)] font-semibold'
-                    : autoBleAllConnected
-                    ? 'bg-emerald-500/10 hover:bg-emerald-500/15 text-emerald-300 border-emerald-500/30 font-medium'
-                    : !isPlaying
-                    ? 'bg-volt-400 hover:bg-volt-300 text-zinc-950 border-volt-300 shadow-volt-glow font-bold'
-                    : 'bg-volt-400/15 hover:bg-volt-400/25 text-volt-300 border-volt-400/45 font-semibold'
-                }`}
-              >
-                {autoBleStatus.active ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 text-sky-300 animate-spin shrink-0" />
-                    <span className="whitespace-nowrap">
-                      {autoBleStatus.connectingRole ? tr('Spajam…', 'Connecting…') : 'Auto-BLE'}
-                    </span>
-                    <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-950/60 text-sky-200">
-                      {autoBleConnectedCount}/{autoBleKnownRoles.length}
-                    </span>
-                  </>
-                ) : autoBleAllConnected ? (
-                  <>
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span className="hidden 2xl:inline whitespace-nowrap">Auto-BLE</span>
-                    <span className="font-mono text-[11px] font-semibold">
-                      {autoBleConnectedCount}/{autoBleKnownRoles.length}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <BluetoothConnected className="w-3.5 h-3.5 shrink-0" />
-                    <span className="whitespace-nowrap">Auto-BLE</span>
-                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold ${
-                      !isPlaying ? 'bg-zinc-950/20 text-zinc-950' : 'bg-volt-400/15 text-volt-200'
-                    }`}>
-                      {autoBleConnectedCount}/{autoBleKnownRoles.length}
-                    </span>
-                  </>
-                )}
-              </button>
-              <span className="hidden sm:block w-px h-4 bg-zinc-800/90 shrink-0" aria-hidden="true" />
-            </>
-          )}
+          <button
+            type="button"
+            onClick={handleAutoBlePrimaryClick}
+            title={
+              autoBleStatus.active
+                ? tr('Auto-BLE čeka poznate senzore — klikni za zaustavljanje', 'Auto-BLE is waiting for known sensors — click to stop')
+                : autoBleKnownRoles.length === 0
+                ? autoBleEnabled
+                  ? tr('Auto-BLE je uključen — spoji senzore jednom ručno da ih ErgVibe zapamti (klikni za postavke)', 'Auto-BLE is ON — pair sensors once manually so ErgVibe remembers them (click for settings)')
+                  : tr('Uključi Auto-BLE za automatsko spajanje senzora (klikni za postavke)', 'Enable Auto-BLE for automatic sensor reconnection (click for settings)')
+                : autoBleAllConnected
+                ? tr('Svi poznati senzori spojeni ({count}/{total}) — klikni za Garaža Auto-BLE postavke', 'All known sensors connected ({count}/{total}) — click for Garage Auto-BLE settings', { count: autoBleConnectedCount, total: autoBleKnownRoles.length })
+                : tr('Spoji sve poznate senzore jednim klikom (Auto-BLE)', 'Connect all remembered sensors in one click (Auto-BLE)')
+            }
+            className={`flex items-center gap-1.5 px-2 py-1.5 short:py-1 rounded-lg border text-xs transition-all shrink-0 ${
+              autoBleStatus.active
+                ? 'bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border-sky-400/60 shadow-[0_0_14px_rgba(56,189,248,0.25)] font-semibold'
+                : autoBleKnownRoles.length === 0
+                ? autoBleEnabled
+                  ? 'bg-sky-500/12 hover:bg-sky-500/20 text-sky-300 border-sky-400/40 font-semibold'
+                  : !isPlaying
+                  ? 'bg-volt-400/15 hover:bg-volt-400/25 text-volt-300 border-volt-400/50 font-semibold'
+                  : 'bg-zinc-950/80 hover:bg-zinc-900 text-zinc-300 border-zinc-700/90 font-medium'
+                : autoBleAllConnected
+                ? 'bg-emerald-500/10 hover:bg-emerald-500/15 text-emerald-300 border-emerald-500/30 font-medium'
+                : !isPlaying
+                ? 'bg-volt-400 hover:bg-volt-300 text-zinc-950 border-volt-300 shadow-volt-glow font-bold'
+                : 'bg-volt-400/15 hover:bg-volt-400/25 text-volt-300 border-volt-400/45 font-semibold'
+            }`}
+          >
+            {autoBleStatus.active ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 text-sky-300 animate-spin shrink-0" />
+                <span className="whitespace-nowrap">
+                  {autoBleStatus.connectingRole ? tr('Spajam…', 'Connecting…') : 'Auto-BLE'}
+                </span>
+                <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-950/60 text-sky-200">
+                  {autoBleConnectedCount}/{autoBleKnownRoles.length}
+                </span>
+              </>
+            ) : autoBleKnownRoles.length === 0 ? (
+              <>
+                <BluetoothConnected className={`w-3.5 h-3.5 shrink-0 ${autoBleEnabled ? 'text-sky-400' : 'text-volt-400'}`} />
+                <span className="whitespace-nowrap">Auto-BLE</span>
+                <span className={`px-1 py-0.5 rounded text-[10px] font-mono font-bold ${
+                  autoBleEnabled ? 'bg-sky-500/20 text-sky-200' : 'bg-zinc-950/70 text-zinc-400'
+                }`}>
+                  {autoBleEnabled ? 'ON' : 'OFF'}
+                </span>
+              </>
+            ) : autoBleAllConnected ? (
+              <>
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span className="hidden 2xl:inline whitespace-nowrap">Auto-BLE</span>
+                <span className="font-mono text-[11px] font-semibold">
+                  {autoBleConnectedCount}/{autoBleKnownRoles.length}
+                </span>
+              </>
+            ) : (
+              <>
+                <BluetoothConnected className="w-3.5 h-3.5 shrink-0" />
+                <span className="whitespace-nowrap">Auto-BLE</span>
+                <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold ${
+                  !isPlaying ? 'bg-zinc-950/20 text-zinc-950' : 'bg-volt-400/15 text-volt-200'
+                }`}>
+                  {autoBleConnectedCount}/{autoBleKnownRoles.length}
+                </span>
+              </>
+            )}
+          </button>
+          <span className="hidden sm:block w-px h-4 bg-zinc-800/90 shrink-0" aria-hidden="true" />
 
           <button
             type="button"
@@ -5387,11 +5414,7 @@ export default function TrainerTab({
                       : 'bg-zinc-950/80 hover:bg-zinc-900 text-zinc-300 border-zinc-800/90'
                   }`}
                 >
-                  {autoBleStatus.active && autoBleKnownRoles.length === 0 ? (
-                    <Loader2 className="w-3.5 h-3.5 text-volt-400 animate-spin shrink-0" />
-                  ) : (
-                    <Settings2 className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-                  )}
+                  <Settings2 className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                   <span className="hidden md:inline 2xl:hidden whitespace-nowrap">BLE</span>
                   <span className="hidden 2xl:inline whitespace-nowrap">{tr('BLE & Oprema', 'BLE & Gear')}</span>
                   {activeExtras > 0 && (
@@ -5743,11 +5766,11 @@ export default function TrainerTab({
         </div>
       )}
 
-      {/* PRE-RIDE AUTO-BLE BRZO SPAJANJE (vidljivo samo prije starta dok poznati senzori nisu spojeni) */}
+      {/* PRE-RIDE AUTO-BLE BRZO SPAJANJE (vidljivo samo prije starta dok poznati senzori nisu spojeni ili za prvo postavljanje) */}
       {showPreRideAutoBleBanner && (
         <div
           className={`carbon-panel rounded-xl px-3 py-2 short:py-1.5 flex flex-wrap items-center justify-between gap-2.5 shrink-0 animate-in fade-in ${
-            autoBleStatus.active
+            autoBleStatus.active || (autoBleKnownRoles.length === 0 && autoBleEnabled)
               ? 'border-sky-400/45 bg-sky-950/20'
               : 'border-volt-400/40 bg-volt-400/[0.06]'
           }`}
@@ -5755,7 +5778,7 @@ export default function TrainerTab({
           <div className="flex items-center gap-2.5 min-w-0">
             <div
               className={`p-1.5 rounded-lg border shrink-0 ${
-                autoBleStatus.active
+                autoBleStatus.active || (autoBleKnownRoles.length === 0 && autoBleEnabled)
                   ? 'bg-sky-500/15 border-sky-400/35 text-sky-300'
                   : 'bg-volt-400/15 border-volt-400/35 text-volt-300'
               }`}
@@ -5772,6 +5795,10 @@ export default function TrainerTab({
                   ? autoBleStatus.connectingRole
                     ? tr('Auto-BLE spaja {role}…', 'Auto-BLE connecting {role}…', { role: autoBleRoleLabel(autoBleStatus.connectingRole) })
                     : tr('Auto-BLE čeka buđenje senzora…', 'Auto-BLE waiting for sensors to wake…')
+                  : autoBleKnownRoles.length === 0
+                  ? autoBleEnabled
+                    ? tr('Auto-BLE je uključen — čekam prvo uparivanje senzora', 'Auto-BLE is ON — pair your sensors once to remember them')
+                    : tr('Auto-BLE — automatsko spajanje senzora u garaži', 'Auto-BLE — automatic garage sensor pairing')
                   : autoBleStatus.reason === 'timeout'
                   ? tr('Auto-BLE čekanje je isteklo ({connected}/{total} spojeno)', 'Auto-BLE wait window timed out ({connected}/{total} connected)', {
                       connected: autoBleConnectedCount,
@@ -5790,6 +5817,10 @@ export default function TrainerTab({
               <div className="text-[11px] text-zinc-400 leading-tight mt-0.5">
                 {autoBleStatus.active
                   ? tr('Zavrti pedale ili probudi trenažer/pulsmetar — spajanje kreće automatski.', 'Spin pedals or wake your trainer/HR monitor — pairing starts automatically.')
+                  : autoBleKnownRoles.length === 0
+                  ? autoBleEnabled
+                    ? tr('Spoji trenažer, PowerMeter ili pulsmetar jednom na gornjoj traci — od idućeg puta spajat će se automatski.', 'Connect your trainer, PowerMeter, or HR monitor once in the top bar — next time they will reconnect automatically.')
+                    : tr('Uključi Auto-BLE i jednom upari svoje senzore da ih ErgVibe zapamti za spajanje jednim klikom.', 'Enable Auto-BLE and pair your sensors once so ErgVibe remembers them for 1-click reconnection.')
                   : autoBleStatus.reason === 'timeout'
                   ? tr('Probudi senzore (zavrti pedale / pritisni tipku) pa klikni „Spoji sve” za novi pokušaj.', 'Wake your sensors (spin pedals / press button), then click "Connect All" to retry.')
                   : !autoBleEnabled
@@ -5799,46 +5830,68 @@ export default function TrainerTab({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {autoBleKnownRoles.map((role) => {
-              const entry = knownBleDevices[role];
-              const connected = Boolean(sensorMetaMap[role]?.connected);
-              const isConnectingThis = autoBleStatus.connectingRole === role;
-              const isWaitingThis = autoBleStatus.waitingRoles.includes(role);
-              const sensorLabel = localizeSensorName(entry?.name) || autoBleRoleLabel(role);
-              return (
-                <span
-                  key={role}
-                  className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-mono ${
-                    connected
-                      ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-300'
-                      : isConnectingThis
-                      ? 'bg-sky-500/15 border-sky-400/45 text-sky-200'
-                      : isWaitingThis
-                      ? 'bg-amber-500/10 border-amber-500/30 text-amber-200'
-                      : 'bg-zinc-950/90 border-zinc-800 text-zinc-300'
-                  }`}
-                  title={`${autoBleRoleLabel(role)}: ${sensorLabel}`}
-                >
+          {autoBleKnownRoles.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {autoBleKnownRoles.map((role) => {
+                const entry = knownBleDevices[role];
+                const connected = Boolean(sensorMetaMap[role]?.connected);
+                const isConnectingThis = autoBleStatus.connectingRole === role;
+                const isWaitingThis = autoBleStatus.waitingRoles.includes(role);
+                const sensorLabel = localizeSensorName(entry?.name) || autoBleRoleLabel(role);
+                return (
                   <span
-                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    key={role}
+                    className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-mono ${
                       connected
-                        ? 'bg-emerald-400'
+                        ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-300'
                         : isConnectingThis
-                        ? 'bg-sky-400 animate-pulse'
+                        ? 'bg-sky-500/15 border-sky-400/45 text-sky-200'
                         : isWaitingThis
-                        ? 'bg-amber-400 animate-pulse'
-                        : 'bg-zinc-600'
+                        ? 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                        : 'bg-zinc-950/90 border-zinc-800 text-zinc-300'
                     }`}
-                  />
-                  <span className="truncate max-w-[120px]">{sensorLabel}</span>
-                </span>
-              );
-            })}
-          </div>
+                    title={`${autoBleRoleLabel(role)}: ${sensorLabel}`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                        connected
+                          ? 'bg-emerald-400'
+                          : isConnectingThis
+                          ? 'bg-sky-400 animate-pulse'
+                          : isWaitingThis
+                          ? 'bg-amber-400 animate-pulse'
+                          : 'bg-zinc-600'
+                      }`}
+                    />
+                    <span className="truncate max-w-[120px]">{sensorLabel}</span>
+                  </span>
+                );
+              })}
+            </div>
+          )}
 
           <div className="flex items-center gap-1.5 ml-auto shrink-0">
-            {autoBleStatus.active ? (
+            {autoBleKnownRoles.length === 0 ? (
+              !autoBleEnabled ? (
+                <button
+                  type="button"
+                  onClick={handleEnableAutoBleSetup}
+                  className="flex items-center gap-1.5 px-3.5 py-1.5 short:py-1 rounded-lg bg-volt-400 hover:bg-volt-300 text-zinc-950 font-display font-bold uppercase tracking-wider text-xs shadow-volt-glow transition-all active:scale-95"
+                >
+                  <BluetoothConnected className="w-3.5 h-3.5 shrink-0" />
+                  <span>{tr('Uključi Auto-BLE', 'Enable Auto-BLE')}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={connectTrainer}
+                  className="flex items-center gap-1.5 px-3.5 py-1.5 short:py-1 rounded-lg bg-volt-400 hover:bg-volt-300 text-zinc-950 font-display font-bold uppercase tracking-wider text-xs shadow-volt-glow transition-all active:scale-95"
+                >
+                  <Bluetooth className="w-3.5 h-3.5 shrink-0" />
+                  <span>{tr('Spoji trenažer', 'Connect Trainer')}</span>
+                </button>
+              )
+            ) : autoBleStatus.active ? (
               <button
                 type="button"
                 onClick={() => stopAutoBleScan('user_stop')}
