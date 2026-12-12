@@ -220,7 +220,61 @@ const PM_DEVICE_FILTERS = [
   { namePrefix: 'Rotor' }
 ];
 
+const HEART_RATE_SERVICE_UUID = '0000180d-0000-1000-8000-00805f9b34fb';
+const HEART_RATE_MEASUREMENT_UUID = '00002a37-0000-1000-8000-00805f9b34fb';
+const HR_OPTIONAL_SERVICES = [
+  'heart_rate',
+  HEART_RATE_SERVICE_UUID,
+  'battery_service',
+  BATTERY_SERVICE_UUID,
+  'device_information'
+];
+
+// Multi-filter lista za HR trake: hvata senzore i kad Windows BLE propusti SCAN_RSP s 0x180D dok su drugi senzori aktivni
+const HR_DEVICE_FILTERS = [
+  { services: ['heart_rate'] },
+  { services: [HEART_RATE_SERVICE_UUID] },
+  { namePrefix: 'HRM' },
+  { namePrefix: 'Polar' },
+  { namePrefix: 'POLAR' },
+  { namePrefix: 'TICKR' },
+  { namePrefix: 'Wahoo' },
+  { namePrefix: 'Garmin' },
+  { namePrefix: 'Xingzhe' },
+  { namePrefix: 'XOSS' },
+  { namePrefix: 'Magene' },
+  { namePrefix: 'Coospo' },
+  { namePrefix: 'COOSPO' },
+  { namePrefix: 'Cycplus' },
+  { namePrefix: 'CYCPLUS' },
+  { namePrefix: 'IGPSPORT' },
+  { namePrefix: 'iGPSPORT' },
+  { namePrefix: 'Bryton' },
+  { namePrefix: 'Suunto' },
+  { namePrefix: 'COROS' },
+  { namePrefix: 'Scosche' },
+  { namePrefix: 'Rhythm' },
+  { namePrefix: 'WHOOP' },
+  { namePrefix: 'Decathlon' },
+  { namePrefix: 'Kalenji' },
+  { namePrefix: 'Geonaute' }
+];
+
+const HR_STALE_TIMEOUT_MS = 15000;
+const HR_CONNECT_TIMEOUT_MS = 10000;
+const HR_RECONNECT_DELAYS_MS = [1200, 1800, 2500, 3500, 4500, 6000];
+
 const sleepMs = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+const withTimeout = (promise, ms, label = 'Operation timeout') => {
+  let timerId = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timerId = setTimeout(() => reject(new Error(label)), ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timerId !== null) clearTimeout(timerId);
+  });
+};
 
 const isBrowserFullscreenActive = () =>
   typeof document !== 'undefined' && Boolean(document.fullscreenElement || document.webkitFullscreenElement);
@@ -234,6 +288,7 @@ const isUserCancelledBle = (err) => {
 const formatBleErrorMessage = (err, deviceLabel, isPowerMeter = false) => {
   if (isUserCancelledBle(err)) return null;
   const msg = String(err?.message || err || coreTr('Nepoznata greška', 'Unknown error'));
+  const isHr = /pulsmetar|heart rate|hr monitor/i.test(String(deviceLabel || ''));
   if (/adapter not available|globally disabled|not supported/i.test(msg)) {
     return coreTr(
       `Bluetooth nije dostupan ili je isključen (${deviceLabel}). Provjeri je li Bluetooth uključen u Windows postavkama.`,
@@ -252,14 +307,20 @@ const formatBleErrorMessage = (err, deviceLabel, isPowerMeter = false) => {
       'A Bluetooth scan is already in progress in the browser. Wait a moment or refresh the page (F5).'
     );
   }
-  if (/ne emitira Cycling Power|does not broadcast Cycling Power/i.test(msg)) {
+  if (/ne emitira Cycling Power|does not broadcast Cycling Power|ne emitira Heart Rate|does not broadcast Heart Rate/i.test(msg)) {
     return msg;
   }
-  if (/gatt|connection attempt failed|disconnected/i.test(msg)) {
+  if (/gatt|connection attempt failed|disconnected|timeout/i.test(msg)) {
     if (isPowerMeter || deviceLabel === 'PowerMeter') {
       return coreTr(
         'Spajanje na PowerMeter (Assioma) nije uspjelo. Provjeri: (1) zavrti pedale 2 kruga, (2) ugasi Bluetooth na mobitelu / zatvori Favero aplikaciju i Garmin, (3) ukloni Assioma iz Windows Bluetooth postavki ako je tamo uparena.',
         'Connecting to PowerMeter (Assioma) failed. Check: (1) spin the pedals 2 revolutions, (2) turn off Bluetooth on your phone / close the Favero app and Garmin, (3) remove Assioma from OS Bluetooth settings if paired there.'
+      );
+    }
+    if (isHr) {
+      return coreTr(
+        `Spajanje na ${deviceLabel} nije uspjelo. Provjeri: (1) je li traka uklonjena iz Windows Bluetooth postavki (ne smije biti uparena u OS-u), (2) drži li mobitel ili Garmin sat/Edge otvorenu BLE vezu uz ANT+, (3) probaj gumb "Svi BLE (HR)".`,
+        `Connecting to ${deviceLabel} failed. Check: (1) remove the HR strap from Windows Bluetooth settings (do not pair it in OS), (2) make sure no phone app or Garmin watch/Edge is holding its BLE channel alongside ANT+, (3) try the "All BLE (HR)" button.`
       );
     }
     return coreTr(
@@ -353,6 +414,9 @@ export default function TrainerTab({
   const [trainerDeviceName, setTrainerDeviceName] = useState('');
   const [pmDeviceName, setPmDeviceName] = useState('');
   const [pmBatteryLevel, setPmBatteryLevel] = useState(null);
+  const [hrDeviceName, setHrDeviceName] = useState('');
+  const [hrBatteryLevel, setHrBatteryLevel] = useState(null);
+  const [isHrReconnecting, setIsHrReconnecting] = useState(false);
   const [powerMatchEnabled, setPowerMatchEnabled] = useState(false); // Power Match toggle
 
   const [controlMode, setControlMode] = useState('ERG');
@@ -447,11 +511,11 @@ export default function TrainerTab({
   const haltAutoBleForManualConnect = useCallback(() => {
     if (autoBleSessionRef.current) {
       try {
-        autoBleSessionRef.current.stop('manual_connect');
+        autoBleSessionRef.current.stop('manual_connect', { skipDesktopCancel: isDesktopApp });
       } catch { /* ignore */ }
       autoBleSessionRef.current = null;
     }
-  }, []);
+  }, [isDesktopApp]);
 
   const consumeDesktopSelectedAddress = useCallback((role) => {
     const picked = desktopSelectedBleRef.current;
@@ -586,6 +650,19 @@ export default function TrainerTab({
   const pmCrankDataRef = useRef({ revs: -1, time: -1 });
   const lastCadenceUpdateTimeRef = useRef(0);
   const hrDeviceRef = useRef(null);
+  const hrServerRef = useRef(null);
+  const hrServiceRef = useRef(null);
+  const hrCharRef = useRef(null);
+  const isHrConnectedRef = useRef(false);
+  const hrIntentionalDisconnectRef = useRef(false);
+  const hrReconnectingRef = useRef(false);
+  const hrGattBusyRef = useRef(false);
+  const hrDisconnectCleanupRef = useRef(null);
+  const hrCharCleanupRef = useRef(null);
+  const hrLastPacketAtRef = useRef(0);
+  const hrConnectedAtRef = useRef(0);
+  const hrPacketCountRef = useRef(0);
+  const hrWatchdogTimerRef = useRef(null);
   const trainerDeviceRef = useRef(null);
   const pmDeviceRef = useRef(null);
   const isPmConnectedRef = useRef(false);
@@ -651,6 +728,10 @@ export default function TrainerTab({
     isPmConnectedRef.current = isPmConnected;
   }, [isPmConnected]);
 
+  useEffect(() => {
+    isHrConnectedRef.current = isHrConnected;
+  }, [isHrConnected]);
+
   const togglePmDoublePower = useCallback(() => {
     setPmDoublePower(prev => {
       const next = !prev;
@@ -681,6 +762,24 @@ export default function TrainerTab({
     }
   }, [isPlaying, sessionStartTime]);
 
+  const cleanupHrListeners = useCallback((includeDisconnect = true) => {
+    if (hrWatchdogTimerRef.current) {
+      clearInterval(hrWatchdogTimerRef.current);
+      hrWatchdogTimerRef.current = null;
+    }
+    if (hrCharCleanupRef.current) {
+      try { hrCharCleanupRef.current(); } catch { /* ignore */ }
+      hrCharCleanupRef.current = null;
+    }
+    hrCharRef.current = null;
+    hrServiceRef.current = null;
+    hrServerRef.current = null;
+    if (includeDisconnect && hrDisconnectCleanupRef.current) {
+      try { hrDisconnectCleanupRef.current(); } catch { /* ignore */ }
+      hrDisconnectCleanupRef.current = null;
+    }
+  }, []);
+
   const cleanupTrainerListeners = useCallback((includeDisconnect = true) => {
     if (Array.isArray(trainerCharCleanupsRef.current) && trainerCharCleanupsRef.current.length > 0) {
       trainerCharCleanupsRef.current.forEach((fn) => {
@@ -701,13 +800,21 @@ export default function TrainerTab({
 
   // --- Centralizirana funkcija za odspajanje svih BLE senzora ---
   const disconnectAllSensors = useCallback(() => {
+    hrIntentionalDisconnectRef.current = true;
+    hrReconnectingRef.current = false;
+    hrGattBusyRef.current = false;
+    cleanupHrListeners(true);
     try {
       if (hrDeviceRef.current && hrDeviceRef.current.gatt?.connected) {
         hrDeviceRef.current.gatt.disconnect();
       }
     } catch (e) { console.warn('HR disconnect error:', e); }
     hrDeviceRef.current = null;
+    isHrConnectedRef.current = false;
     setIsHrConnected(false);
+    setIsHrReconnecting(false);
+    setHrDeviceName('');
+    setHrBatteryLevel(null);
     setCurrentHR(0);
 
     cleanupTrainerListeners(true);
@@ -779,7 +886,7 @@ export default function TrainerTab({
     pmCrankDataRef.current = { revs: -1, time: -1 };
     displayRollingRef.current = [];
     pmLiveBufferRef.current = [];
-  }, []);
+  }, [cleanupHrListeners, cleanupTrainerListeners]);
 
   // Čišćenje BLE konekcija pri unmount-u komponente
   useEffect(() => {
@@ -1748,27 +1855,371 @@ export default function TrainerTab({
   };
 
   // setup helperi za BLE uređaje
+  const connectHrGattAndSubscribe = async (device, maxAttempts = 3) => {
+    const savedHrName = getKnownBleDevices().hr?.name;
+    const devLabel = (device?.name && device.name.trim()) || savedHrName || device?.id || coreTr('Pulsmetar', 'HR Monitor');
+    let lastError = null;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      if (hrIntentionalDisconnectRef.current || hrDeviceRef.current !== device) {
+        throw new Error('HR connection aborted');
+      }
+
+      if (attempt > 1) {
+        try {
+          if (device.gatt?.connected) device.gatt.disconnect();
+        } catch {
+          // ignore
+        }
+        await sleepMs(400 * attempt);
+        if (hrIntentionalDisconnectRef.current || hrDeviceRef.current !== device) {
+          throw new Error('HR connection aborted');
+        }
+      }
+
+      hrGattBusyRef.current = true;
+      try {
+        logBleEvent(
+          'info',
+          'HR',
+          coreTr(`GATT spajanje (${attempt}/${maxAttempts})`, `GATT connecting (${attempt}/${maxAttempts})`),
+          devLabel
+        );
+
+        const server = await withTimeout(
+          device.gatt.connect(),
+          HR_CONNECT_TIMEOUT_MS,
+          'HR GATT connect timeout'
+        );
+        // Stabilizacijska pauza za Windows WinRT BLE GATT cache (posebno dok su trenažer/PM/Click već spojeni)
+        await sleepMs(300);
+
+        if (hrIntentionalDisconnectRef.current || hrDeviceRef.current !== device) {
+          try {
+            if (device.gatt?.connected) device.gatt.disconnect();
+          } catch {
+            // ignore
+          }
+          throw new Error('HR connection aborted');
+        }
+
+        if (!device.gatt?.connected) {
+          throw new Error('HR GATT server disconnected right after connect');
+        }
+
+        let hrService = null;
+        try {
+          hrService = await server.getPrimaryService('heart_rate');
+        } catch (svcErr1) {
+          logBleEvent(
+            'warn',
+            'HR',
+            coreTr('Alias heart_rate nije odmah pronađen, tražim puni 0x180D UUID', 'heart_rate alias not immediately found, trying full 0x180D UUID'),
+            svcErr1
+          );
+          try {
+            hrService = await server.getPrimaryService(HEART_RATE_SERVICE_UUID);
+          } catch (svcErr2) {
+            if (attempt >= 2 && /No Services matching|NotFoundError/i.test(`${svcErr2?.name} ${svcErr2?.message}`)) {
+              throw new Error(
+                coreTr(
+                  `Odabrani uređaj (${devLabel}) ne emitira Heart Rate servis (0x180D). Provjeri je li traka budna i da nije već spojena na mobitel ili Garmin putem BLE.`,
+                  `Selected device (${devLabel}) does not broadcast Heart Rate service (0x180D). Check that the strap is awake and not already connected to your phone or Garmin via BLE.`
+                )
+              );
+            }
+            throw svcErr2;
+          }
+        }
+
+        let hrChar = null;
+        try {
+          hrChar = await hrService.getCharacteristic('heart_rate_measurement');
+        } catch {
+          hrChar = await hrService.getCharacteristic(HEART_RATE_MEASUREMENT_UUID);
+        }
+
+        if (hrCharCleanupRef.current) {
+          try { hrCharCleanupRef.current(); } catch { /* ignore */ }
+          hrCharCleanupRef.current = null;
+        }
+
+        const onHrValueChanged = (e) => {
+          const val = e?.target?.value;
+          if (!val || val.byteLength < 2) return;
+          const flags = val.getUint8(0);
+          const is16Bit = (flags & 0x01) !== 0;
+          if (is16Bit && val.byteLength < 3) return;
+          const bpm = is16Bit ? val.getUint16(1, true) : val.getUint8(1);
+          hrLastPacketAtRef.current = Date.now();
+          hrPacketCountRef.current += 1;
+          if (bpm > 0 && bpm < 250) {
+            setCurrentHR(bpm);
+          } else if (bpm === 0) {
+            setCurrentHR(0);
+          }
+        };
+
+        hrChar.addEventListener('characteristicvaluechanged', onHrValueChanged);
+        hrServerRef.current = server;
+        hrServiceRef.current = hrService;
+        hrCharRef.current = hrChar;
+        hrCharCleanupRef.current = () => {
+          try { hrChar.removeEventListener('characteristicvaluechanged', onHrValueChanged); } catch { /* ignore */ }
+        };
+
+        await sleepMs(120);
+        await hrChar.startNotifications();
+        hrLastPacketAtRef.current = Date.now();
+
+        // Sekvencijalno čitanje razine baterije pulsmetra (0x180F -> 0x2A19) ako je podržano
+        try {
+          let battSvc = null;
+          try {
+            battSvc = await server.getPrimaryService('battery_service');
+          } catch {
+            battSvc = await server.getPrimaryService(BATTERY_SERVICE_UUID);
+          }
+          let battChar = null;
+          try {
+            battChar = await battSvc.getCharacteristic('battery_level');
+          } catch {
+            battChar = await battSvc.getCharacteristic(BATTERY_LEVEL_UUID);
+          }
+          const battVal = await battChar.readValue();
+          if (battVal && battVal.byteLength >= 1) {
+            const pct = battVal.getUint8(0);
+            if (pct >= 0 && pct <= 100) {
+              setHrBatteryLevel(pct);
+              logBleEvent('info', 'HR', coreTr(`Baterija pulsmetra: ${pct}%`, `HR battery: ${pct}%`), devLabel);
+            }
+          }
+        } catch {
+          // Baterija nije obvezna — ignoriraj ako nije dostupna
+        }
+
+        return true;
+      } catch (err) {
+        if (/timeout/i.test(String(err?.message || ''))) {
+          try {
+            device.gatt?.disconnect();
+          } catch {
+            // ignore
+          }
+        }
+        if (hrCharCleanupRef.current) {
+          try { hrCharCleanupRef.current(); } catch { /* ignore */ }
+          hrCharCleanupRef.current = null;
+        }
+        hrCharRef.current = null;
+        hrServiceRef.current = null;
+        hrServerRef.current = null;
+        lastError = err;
+        if (hrIntentionalDisconnectRef.current || hrDeviceRef.current !== device) {
+          throw err;
+        }
+        logBleEvent(
+          'warn',
+          'HR',
+          coreTr(`GATT pokušaj ${attempt}/${maxAttempts} neuspješan`, `GATT attempt ${attempt}/${maxAttempts} failed`),
+          err
+        );
+      } finally {
+        hrGattBusyRef.current = false;
+      }
+    }
+
+    throw lastError || new Error(coreTr('GATT spajanje na pulsmetar nije uspjelo.', 'GATT connection to HR monitor failed.'));
+  };
+
   const setupHRDevice = async (device) => {
-    const devLabel = device?.name || coreTr('Pulsmetar', 'HR Monitor');
+    const savedHrName = getKnownBleDevices().hr?.name;
+    const devLabel = (device?.name && device.name.trim()) || savedHrName || coreTr('Pulsmetar', 'HR Monitor');
+    cleanupHrListeners(true);
+
+    hrIntentionalDisconnectRef.current = false;
+    hrReconnectingRef.current = false;
+    hrGattBusyRef.current = false;
+    setIsHrReconnecting(false);
+
     hrDeviceRef.current = device;
-    device.addEventListener('gattserverdisconnected', () => {
-      if (hrDeviceRef.current === device) {
+    setHrDeviceName(devLabel);
+    setHrBatteryLevel(null);
+    hrPacketCountRef.current = 0;
+    hrConnectedAtRef.current = 0;
+    hrLastPacketAtRef.current = 0;
+
+    let isSettingUp = true;
+
+    const startHrWatchdog = () => {
+      if (hrWatchdogTimerRef.current) {
+        clearInterval(hrWatchdogTimerRef.current);
+        hrWatchdogTimerRef.current = null;
+      }
+      hrWatchdogTimerRef.current = setInterval(() => {
+        if (
+          hrIntentionalDisconnectRef.current ||
+          hrReconnectingRef.current ||
+          !isHrConnectedRef.current ||
+          hrDeviceRef.current !== device
+        ) {
+          return;
+        }
+        const lastAt = hrLastPacketAtRef.current;
+        if (lastAt > 0 && Date.now() - lastAt >= HR_STALE_TIMEOUT_MS) {
+          logBleEvent(
+            'warn',
+            'HR',
+            coreTr(
+              'HR tok podataka zamrznut (>15s bez paketa) — pokrećem auto-reconnect',
+              'HR data stream stalled (>15s without packets) — starting auto-reconnect'
+            ),
+            devLabel
+          );
+          runHrAutoReconnect(true);
+        }
+      }, 4000);
+    };
+
+    const runHrAutoReconnect = async (forceDisconnectFirst = false) => {
+      if (hrReconnectingRef.current || hrIntentionalDisconnectRef.current || hrDeviceRef.current !== device) return;
+      hrReconnectingRef.current = true;
+      setIsHrReconnecting(true);
+      isHrConnectedRef.current = false;
+      setIsHrConnected(false);
+      setCurrentHR(0);
+      cleanupHrListeners(false);
+
+      if (forceDisconnectFirst) {
+        try {
+          if (device.gatt?.connected) device.gatt.disconnect();
+        } catch {
+          // ignore
+        }
+      }
+
+      try {
+        const total = HR_RECONNECT_DELAYS_MS.length;
+        for (let idx = 0; idx < total; idx += 1) {
+          await sleepMs(HR_RECONNECT_DELAYS_MS[idx]);
+          if (hrIntentionalDisconnectRef.current || hrDeviceRef.current !== device) return;
+          try {
+            await connectHrGattAndSubscribe(device, 1);
+            if (hrIntentionalDisconnectRef.current || hrDeviceRef.current !== device) return;
+            isHrConnectedRef.current = true;
+            setIsHrConnected(true);
+            setIsHrReconnecting(false);
+            hrConnectedAtRef.current = Date.now();
+            hrPacketCountRef.current = 0;
+            startHrWatchdog();
+            logBleEvent(
+              'ok',
+              'HR',
+              coreTr(
+                `Auto-reconnect uspio (pokušaj ${idx + 1}/${total})`,
+                `Auto-reconnect succeeded (attempt ${idx + 1}/${total})`
+              ),
+              devLabel
+            );
+            showHudToast(coreTr('Pulsmetar ponovno spojen!', 'HR Monitor reconnected!'), devLabel, 'emerald');
+            return;
+          } catch (reErr) {
+            logBleEvent(
+              'warn',
+              'HR',
+              coreTr(
+                `Auto-reconnect ${idx + 1}/${total} nije uspio`,
+                `Auto-reconnect ${idx + 1}/${total} failed`
+              ),
+              reErr
+            );
+          }
+        }
+        if (!hrIntentionalDisconnectRef.current && hrDeviceRef.current === device) {
+          logBleEvent(
+            'error',
+            'HR',
+            coreTr(
+              `Auto-reconnect odustao nakon ${total} pokušaja`,
+              `Auto-reconnect gave up after ${total} attempts`
+            ),
+            devLabel
+          );
+          showHudToast(
+            coreTr('Pulsmetar odspojen', 'HR Monitor disconnected'),
+            coreTr('Klikni Puls za ponovno spajanje', 'Click HR to reconnect'),
+            'amber'
+          );
+        }
+      } finally {
+        hrReconnectingRef.current = false;
+        hrGattBusyRef.current = false;
+        setIsHrReconnecting(false);
+      }
+    };
+
+    const onHrDisconnected = () => {
+      if (isSettingUp || hrDeviceRef.current !== device) return;
+      if (hrReconnectingRef.current) {
+        isHrConnectedRef.current = false;
         setIsHrConnected(false);
         setCurrentHR(0);
-        logBleEvent('warn', 'HR', coreTr('Pulsmetar odspojen', 'HR monitor disconnected'), devLabel);
+        return;
       }
-    });
-    const server = await device.gatt.connect();
-    const service = await server.getPrimaryService('heart_rate');
-    const char = await service.getCharacteristic('heart_rate_measurement');
-    await char.startNotifications();
-    setIsHrConnected(true);
-    logBleEvent('ok', 'HR', coreTr('Pulsmetar spojen (0x180D)', 'HR monitor connected (0x180D)'), devLabel);
-    char.addEventListener('characteristicvaluechanged', (e) => {
-      const val = e.target.value;
-      const flags = val.getUint8(0);
-      setCurrentHR(flags & 0x1 ? val.getUint16(1, true) : val.getUint8(1));
-    });
+      const now = Date.now();
+      const connectedSec = hrConnectedAtRef.current > 0 ? Math.round((now - hrConnectedAtRef.current) / 1000) : 0;
+      const packets = hrPacketCountRef.current;
+      const lastAgoSec = hrLastPacketAtRef.current > 0 ? ((now - hrLastPacketAtRef.current) / 1000).toFixed(1) : '?';
+
+      isHrConnectedRef.current = false;
+      setIsHrConnected(false);
+      setCurrentHR(0);
+      cleanupHrListeners(false);
+
+      if (hrIntentionalDisconnectRef.current) {
+        logBleEvent('info', 'HR', coreTr('Pulsmetar ručno odspojen', 'HR monitor manually disconnected'), devLabel);
+        return;
+      }
+
+      logBleEvent(
+        'warn',
+        'HR',
+        coreTr(
+          `Pulsmetar odspojen (nakon ${connectedSec}s, ${packets} paketa, zadnji prije ${lastAgoSec}s) — pokrećem auto-reconnect`,
+          `HR monitor disconnected (after ${connectedSec}s, ${packets} packets, last ${lastAgoSec}s ago) — starting auto-reconnect`
+        ),
+        devLabel
+      );
+      runHrAutoReconnect(false);
+    };
+
+    device.addEventListener('gattserverdisconnected', onHrDisconnected);
+    hrDisconnectCleanupRef.current = () => {
+      try { device.removeEventListener('gattserverdisconnected', onHrDisconnected); } catch { /* ignore */ }
+    };
+
+    try {
+      await connectHrGattAndSubscribe(device, 3);
+      isSettingUp = false;
+      isHrConnectedRef.current = true;
+      setIsHrConnected(true);
+      hrConnectedAtRef.current = Date.now();
+      startHrWatchdog();
+      logBleEvent('ok', 'HR', coreTr('Pulsmetar spojen (0x180D)', 'HR monitor connected (0x180D)'), devLabel);
+    } catch (err) {
+      isSettingUp = false;
+      hrIntentionalDisconnectRef.current = true;
+      cleanupHrListeners(true);
+      hrDeviceRef.current = null;
+      isHrConnectedRef.current = false;
+      setIsHrConnected(false);
+      setIsHrReconnecting(false);
+      setHrDeviceName('');
+      setHrBatteryLevel(null);
+      setCurrentHR(0);
+      logBleEvent('error', 'HR', coreTr('Inicijalno spajanje pulsmetra nije uspjelo', 'Initial HR monitor connection failed'), err);
+      throw err;
+    }
   };
 
   const setupTrainerDevice = async (device, maxAttempts = 3) => {
@@ -2297,7 +2748,7 @@ export default function TrainerTab({
   };
 
 
-  const connectHRDirect = async () => {
+  const connectHRDirect = async (acceptAll = false) => {
     if (bleConnectingRef.current) {
       showHudToast(coreTr('Bluetooth zauzet', 'Bluetooth busy'), coreTr('Pričekaj završetak trenutnog traženja', 'Wait for current scan to finish'), 'amber');
       return;
@@ -2309,29 +2760,65 @@ export default function TrainerTab({
     }
     try {
       haltAutoBleForManualConnect();
+      if (hrReconnectingRef.current) {
+        hrIntentionalDisconnectRef.current = true;
+        hrReconnectingRef.current = false;
+        hrGattBusyRef.current = false;
+        setIsHrReconnecting(false);
+        cleanupHrListeners(true);
+        try {
+          if (hrDeviceRef.current && hrDeviceRef.current.gatt?.connected) {
+            hrDeviceRef.current.gatt.disconnect();
+          }
+        } catch {
+          // ignore
+        }
+        hrDeviceRef.current = null;
+      }
+      const reqOptions = acceptAll === true
+        ? { acceptAllDevices: true, optionalServices: HR_OPTIONAL_SERVICES }
+        : { filters: HR_DEVICE_FILTERS, optionalServices: HR_OPTIONAL_SERVICES };
+
       if (isDesktopApp) {
         desktopSelectedBleRef.current = null;
         window.ergvibeDesktop?.prepareBleScan?.();
         setDesktopBlePicker({ open: true, role: 'hr', devices: [], selectingId: null });
       }
-      const reqPromise = navigator.bluetooth.requestDevice({ filters: [{ services: ['heart_rate'] }] });
+      const reqPromise = navigator.bluetooth.requestDevice(reqOptions);
       bleConnectingRef.current = 'hr';
       setBleConnectingType('hr');
       setBleErrorBanner(null);
-      logBleEvent('info', 'HR', coreTr('Otvoren Bluetooth izbornik (filter: heart_rate)', 'Opened Bluetooth picker (filter: heart_rate)'));
+      logBleEvent(
+        'info',
+        'HR',
+        acceptAll === true
+          ? coreTr('Otvoren Bluetooth izbornik (SVI BLE UREĐAJI - Pulsmetar Fallback)', 'Opened Bluetooth picker (ALL BLE DEVICES - HR Fallback)')
+          : coreTr('Otvoren Bluetooth izbornik (0x180D + HRM prefiksi)', 'Opened Bluetooth picker (0x180D + HRM prefixes)'),
+        coreTr(
+          `Aktivni senzori: Trenažer=${isPowerConnected ? 'DA' : 'NE'}, PM=${isPmConnected ? 'DA' : 'NE'}, Click=${zwiftClickState.connected ? 'DA' : 'NE'}`,
+          `Active sensors: Trainer=${isPowerConnected ? 'YES' : 'NO'}, PM=${isPmConnected ? 'YES' : 'NO'}, Click=${zwiftClickState.connected ? 'YES' : 'NO'}`
+        )
+      );
 
       const device = await reqPromise;
       const desktopAddress = consumeDesktopSelectedAddress('hr');
       setDesktopBlePicker({ open: false, role: null, devices: [], selectingId: null });
-      logBleEvent('info', 'HR', coreTr('Korisnik odabrao uređaj', 'User selected device'), device.name || device.id || coreTr('bez imena', 'unnamed'));
+      logBleEvent('info', 'HR', coreTr('Korisnik odabrao uređaj', 'User selected device'), `${device.name || coreTr('(bez imena)', '(unnamed)')} [id=${device.id || '?'}]`);
       await setupHRDevice(device);
       manualDisconnectedRolesRef.current.delete('hr');
       setKnownBleDevices(rememberKnownBleDevice('hr', device, 'Heart Rate', { desktopAddress }));
-      showHudToast(coreTr('Pulsmetar spojen!', 'HR Monitor connected!'), device.name || 'Heart Rate', 'emerald');
-      setFullscreenBleModal(prev => (prev ? { ...prev, lastConnectedLabel: device.name || coreTr('Pulsmetar', 'HR Monitor') } : null));
+      const resolvedHrName = (device.name && device.name.trim()) || 'Heart Rate';
+      showHudToast(coreTr('Pulsmetar spojen!', 'HR Monitor connected!'), resolvedHrName, 'emerald');
+      setFullscreenBleModal(prev => (prev ? { ...prev, lastConnectedLabel: resolvedHrName } : null));
     } catch (err) {
       if (isUserCancelledBle(err)) {
-        logBleEvent('info', 'HR', coreTr('Korisnik zatvorio Bluetooth izbornik bez odabira', 'User closed Bluetooth picker without selecting'));
+        logBleEvent(
+          'info',
+          'HR',
+          acceptAll === true
+            ? coreTr('Izbornik (Svi BLE uređaji - HR) zatvoren bez odabira', 'Picker (All BLE devices - HR) closed without selecting')
+            : coreTr('Korisnik zatvorio Bluetooth izbornik bez odabira', 'User closed Bluetooth picker without selecting')
+        );
       } else {
         logBleEvent('error', 'HR', coreTr('Greška pri spajanju pulsmetra', 'Error connecting HR monitor'), err);
       }
@@ -2347,20 +2834,39 @@ export default function TrainerTab({
   const connectHR = () => {
     if (isHrConnected) {
       manualDisconnectedRolesRef.current.add('hr');
-      if (hrDeviceRef.current && hrDeviceRef.current.gatt?.connected) {
-        hrDeviceRef.current.gatt.disconnect();
-      }
+      hrIntentionalDisconnectRef.current = true;
+      hrReconnectingRef.current = false;
+      hrGattBusyRef.current = false;
+      cleanupHrListeners(true);
+      try {
+        if (hrDeviceRef.current && hrDeviceRef.current.gatt?.connected) {
+          hrDeviceRef.current.gatt.disconnect();
+        }
+      } catch (e) { console.warn('HR disconnect error:', e); }
+      logBleEvent('info', 'HR', coreTr('Korisnik ručno odspojio pulsmetar', 'User manually disconnected HR monitor'), hrDeviceName || coreTr('Pulsmetar', 'HR Monitor'));
       sessionSensorsRef.current.hr = null;
+      isHrConnectedRef.current = false;
       setIsHrConnected(false);
+      setIsHrReconnecting(false);
+      setHrDeviceName('');
+      setHrBatteryLevel(null);
       setCurrentHR(0);
       hrDeviceRef.current = null;
       return;
+    }
+    if (isHrReconnecting) {
+      hrIntentionalDisconnectRef.current = true;
+      hrReconnectingRef.current = false;
+      hrGattBusyRef.current = false;
+      setIsHrReconnecting(false);
+      cleanupHrListeners(true);
+      hrDeviceRef.current = null;
     }
     if (!isDesktopApp && isBrowserFullscreenActive()) {
       openFullscreenBleHandoff('hr');
       return;
     }
-    connectHRDirect();
+    connectHRDirect(false);
   };
 
   const connectTrainerDirect = async () => {
@@ -2704,7 +3210,7 @@ export default function TrainerTab({
             rampTimer = null;
             return;
           }
-          if (bleConnectingRef.current || pmReconnectingRef.current) return;
+          if (bleConnectingRef.current || pmReconnectingRef.current || hrGattBusyRef.current) return;
           dispatchErgTarget(false);
         }, 800);
       } else {
@@ -2743,7 +3249,7 @@ export default function TrainerTab({
     if (!ftmsControlChar || controlMode !== 'ERG') return;
     const intervalMs = (powerMatchEnabled && isPmConnected) ? 2000 : 4000;
     const timer = setInterval(() => {
-      if (bleConnectingRef.current || pmReconnectingRef.current) return;
+      if (bleConnectingRef.current || pmReconnectingRef.current || hrGattBusyRef.current) return;
       dispatchErgTarget(false);
     }, intervalMs);
     return () => clearInterval(timer);
@@ -2829,7 +3335,7 @@ export default function TrainerTab({
   useEffect(() => {
     if (!ftmsControlChar || controlMode !== 'RES') return;
     const timer = setInterval(() => {
-      if (bleConnectingRef.current || pmReconnectingRef.current) return;
+      if (bleConnectingRef.current || pmReconnectingRef.current || hrGattBusyRef.current) return;
       dispatchResTarget();
     }, 5000);
     return () => clearInterval(timer);
@@ -3039,7 +3545,8 @@ export default function TrainerTab({
     if (sensorKey === 'trainer') connectTrainerDirect();
     else if (sensorKey === 'pm') connectPowerMeterDirect(false);
     else if (sensorKey === 'pm_all') connectPowerMeterDirect(true);
-    else if (sensorKey === 'hr') connectHRDirect();
+    else if (sensorKey === 'hr') connectHRDirect(false);
+    else if (sensorKey === 'hr_all') connectHRDirect(true);
     else if (sensorKey === 'click') connectZwiftClickDirect();
     else if (sensorKey === 'obc') connectObcDirect(false);
     else if (sensorKey === 'obc_all') connectObcDirect(true);
@@ -3104,7 +3611,7 @@ export default function TrainerTab({
   const isBleRoleConnectedLive = useCallback((role) => {
     if (role === 'trainer') return Boolean(trainerDeviceRef.current?.gatt?.connected);
     if (role === 'pm') return Boolean(isPmConnectedRef.current);
-    if (role === 'hr') return Boolean(hrDeviceRef.current?.gatt?.connected);
+    if (role === 'hr') return Boolean(isHrConnectedRef.current);
     if (role === 'click') return Boolean(zwiftClickRef.current?.connected);
     if (role === 'obc') return Boolean(obcRef.current?.connected);
     return false;
@@ -3657,9 +4164,9 @@ export default function TrainerTab({
 
   useEffect(() => {
     if (isHrConnected) {
-      sessionSensorsRef.current.hr = coreTr('Pulsmetar', 'HR Monitor');
+      sessionSensorsRef.current.hr = hrDeviceName || coreTr('Pulsmetar', 'HR Monitor');
     }
-  }, [isHrConnected]);
+  }, [isHrConnected, hrDeviceName]);
 
   useEffect(() => {
     if (zwiftClickState.connected) {
@@ -4515,7 +5022,7 @@ export default function TrainerTab({
   const sensorMetaMap = {
     trainer: { label: tr('FTMS Trenažer', 'FTMS Trainer'), connected: isPowerConnected, detail: localizeSensorName(trainerDeviceName) || tr('Trenažer', 'Trainer') },
     pm: { label: 'PowerMeter', connected: isPmConnected, detail: pmDeviceName || 'PowerMeter' },
-    hr: { label: tr('Pulsmetar', 'HR Monitor'), connected: isHrConnected, detail: tr('Pulsmetar', 'HR Monitor') },
+    hr: { label: tr('Pulsmetar', 'HR Monitor'), connected: isHrConnected, detail: hrDeviceName || tr('Pulsmetar', 'HR Monitor') },
     click: { label: 'Zwift Click', connected: zwiftClickState.connected, detail: zwiftClickState.deviceName || 'Zwift Click' },
     obc: { label: 'OpenBikeControl', connected: obcState.connected, detail: obcState.deviceName || 'OpenBikeControl' }
   };
@@ -4570,6 +5077,7 @@ export default function TrainerTab({
       connectPowerMeter,
       connectPowerMeterAll: () => connectPowerMeterDirect(true),
       connectHR,
+      connectHRAll: () => connectHRDirect(true),
       connectZwiftClick,
       connectObc,
       connectObcAll: () => connectObcDirect(true),
@@ -4616,6 +5124,9 @@ export default function TrainerTab({
       pmDoublePower,
       halfPowerDetected,
       isHrConnected,
+      hrDeviceName,
+      hrBatteryLevel,
+      isHrReconnecting,
       zwiftClickState,
       obcState,
       bleConnectingType,
@@ -4647,6 +5158,9 @@ export default function TrainerTab({
     pmDoublePower,
     halfPowerDetected,
     isHrConnected,
+    hrDeviceName,
+    hrBatteryLevel,
+    isHrReconnecting,
     zwiftClickState,
     obcState,
     bleConnectingType,
@@ -4765,6 +5279,34 @@ export default function TrainerTab({
                     className="px-2.5 py-1 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 text-violet-200 border border-violet-400/40 font-mono text-[10px] font-bold uppercase tracking-wider transition-colors"
                   >
                     {tr('Svi BLE uređaji (Assioma)', 'All BLE Devices (Assioma)')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFullscreenBleModal(null);
+                      setShowBleLogModal(true);
+                    }}
+                    className="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-700 font-mono text-[10px] font-bold uppercase tracking-wider transition-colors"
+                  >
+                    BLE Log
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {fullscreenBleModal.target === 'hr' && !isHrConnected && (
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-rose-950/30 border border-rose-500/30 rounded-xl px-3 py-2">
+                <span className="text-[11px] text-zinc-300">
+                  {tr('Pulsmetar se ne prikazuje na popisu?', 'HR monitor not showing in the list?')}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={fsSettling || Boolean(bleConnectingType)}
+                    onClick={() => triggerDirectBleByKey('hr_all')}
+                    className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-400/40 font-mono text-[10px] font-bold uppercase tracking-wider transition-colors"
+                  >
+                    {tr('Svi BLE uređaji (Pulsmetar)', 'All BLE Devices (HR)')}
                   </button>
                   <button
                     type="button"
@@ -5505,22 +6047,43 @@ export default function TrainerTab({
           <button
             type="button"
             onClick={connectHR}
-            title={tr('Spoji BLE pulsmetar (Heart Rate)', 'Connect BLE Heart Rate monitor')}
+            title={
+              isHrReconnecting
+                ? tr('Pulsmetar se automatski ponovno spaja — klikni za ručni odabir', 'HR monitor auto-reconnecting — click for manual picker')
+                : hrDeviceName
+                ? tr('Spojen: {name}', 'Connected: {name}', { name: hrDeviceName })
+                : tr('Spoji BLE pulsmetar (Heart Rate)', 'Connect BLE Heart Rate monitor')
+            }
             className={`flex items-center gap-1.5 px-2 py-1.5 short:py-1 rounded-lg font-medium transition-colors border text-xs shrink-0 ${
               isHrConnected
                 ? 'bg-zinc-850 text-zinc-100 border-zinc-700/90 hover:border-zinc-600'
+                : isHrReconnecting
+                ? 'bg-amber-950/50 text-amber-200 border-amber-500/45 hover:border-amber-400/70'
                 : 'bg-zinc-950/80 hover:bg-zinc-900 text-zinc-400 hover:text-zinc-200 border-zinc-800/90'
             }`}
           >
-            <span className={`w-2 h-2 rounded-full shrink-0 ${isHrConnected ? 'bg-rose-500' : 'bg-zinc-600'}`} />
-            {bleConnectingType === 'hr' ? (
-              <Loader2 className="w-3.5 h-3.5 text-rose-400 animate-spin shrink-0" />
+            <span className={`w-2 h-2 rounded-full shrink-0 ${
+              isHrConnected ? 'bg-rose-500' : isHrReconnecting ? 'bg-amber-400 animate-pulse' : 'bg-zinc-600'
+            }`} />
+            {bleConnectingType === 'hr' || isHrReconnecting ? (
+              <Loader2 className={`w-3.5 h-3.5 animate-spin shrink-0 ${isHrReconnecting && bleConnectingType !== 'hr' ? 'text-amber-400' : 'text-rose-400'}`} />
             ) : (
               <Heart className={`w-3.5 h-3.5 shrink-0 ${isHrConnected ? 'text-rose-500' : 'text-zinc-500'}`} />
             )}
-            <span className="whitespace-nowrap">
-              {bleConnectingType === 'hr' ? tr('Spajam...', 'Connecting...') : tr('Puls', 'HR')}
+            <span className="truncate max-w-[84px] 2xl:max-w-[130px] whitespace-nowrap">
+              {bleConnectingType === 'hr'
+                ? tr('Spajam...', 'Connecting...')
+                : isHrReconnecting
+                ? tr('Rekonekt...', 'Reconnecting...')
+                : isHrConnected
+                ? (hrDeviceName || tr('Puls', 'HR'))
+                : tr('Puls', 'HR')}
             </span>
+            {isHrConnected && hrBatteryLevel != null && (
+              <span className="hidden 2xl:inline-flex items-center gap-0.5 text-[10px] font-mono telemetry-num text-zinc-400">
+                <Battery className="w-3 h-3 text-rose-400/80" />{hrBatteryLevel}%
+              </span>
+            )}
           </button>
 
           {/* Konsolidirani Kontroleri & BLE Popover (Click, OBC, Power Match, x2 UNO, Auto-BLE, BLE Log) */}
@@ -5860,6 +6423,22 @@ export default function TrainerTab({
             <span>{bleErrorBanner}</span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            {!isHrConnected && (
+              <button
+                type="button"
+                disabled={Boolean(bleConnectingType)}
+                onClick={() => {
+                  if (isBrowserFullscreenActive()) {
+                    openFullscreenBleHandoff('hr');
+                  } else {
+                    connectHRDirect(true);
+                  }
+                }}
+                className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-400/40 font-mono text-[10px] font-bold uppercase tracking-wider transition-colors"
+              >
+                {tr('Svi BLE (HR)', 'All BLE (HR)')}
+              </button>
+            )}
             {!isPmConnected && (
               <button
                 type="button"

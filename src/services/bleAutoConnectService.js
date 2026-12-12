@@ -265,7 +265,7 @@ export function startBleAutoConnectSession({
     }
   };
 
-  const stop = (reason = 'stopped') => {
+  const stop = (reason = 'stopped', options = {}) => {
     if (stopped) return;
     stopped = true;
     try {
@@ -277,7 +277,9 @@ export function startBleAutoConnectSession({
     if (hasNativeDesktopAutoBle()) {
       try {
         window.__ergvibeRunWithGesture = null;
-        window.ergvibeDesktop.cancelAutoBle?.().catch?.(() => {});
+        if (!options?.skipDesktopCancel) {
+          window.ergvibeDesktop.cancelAutoBle?.().catch?.(() => {});
+        }
       } catch {
         // Ignore
       }

@@ -565,8 +565,11 @@ ipcMain.handle('ergvibe:ble-auto-arm', (_event, payload) => {
 });
 
 ipcMain.handle('ergvibe:ble-auto-cancel', () => {
+  const wasAutoActive = autoBleState.active;
   resetAutoBleState(false);
-  resolvePendingBle('');
+  if (wasAutoActive && typeof pendingBleCallback === 'function') {
+    resolvePendingBle('');
+  }
   return true;
 });
 
